@@ -1,6 +1,6 @@
 import { Link } from "wouter";
 import { useState } from "react";
-import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, ArrowUpDown, Palette, Check, Lock, Wrench, LayoutList, Cloud, CloudOff, RefreshCw } from "lucide-react";
+import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, ArrowUpDown, Palette, Check, Lock, Wrench, LayoutList, Cloud, CloudOff, RefreshCw, UserRound } from "lucide-react";
 import { syncNow, useCloudStatus } from "@/lib/cloud";
 import { SKINS, applySkin, skinAvailable, usePageSkin, type Skin } from "@/lib/skin";
 import { FEATURE_LEVEL, resetClaimedRewards, setDevUnlockAll, SHOW_TEST_TOOLS, useUnlocks } from "@/lib/unlocks";
@@ -404,8 +404,29 @@ function CloudSection() {
     <section className="bg-card border border-border rounded-md p-5" data-testid="cloud-section">
       <h2 className="font-serif text-lg mb-4 text-primary flex items-center gap-2">
         {cloud.error ? <CloudOff className="w-5 h-5" /> : <Cloud className="w-5 h-5" />}
-        Cloud save
+        Account &amp; cloud save
       </h2>
+      <div className="flex items-center gap-3 mb-4">
+        <UserRound className="w-8 h-8 shrink-0 text-primary" />
+        <div className="min-w-0 flex-1 text-sm" data-testid="account-summary">
+          {cloud.account ? (
+            <>
+              <p className="font-medium truncate">{cloud.account.displayName ?? "Signed in"}</p>
+              <p className="text-muted-foreground truncate">{cloud.account.email}</p>
+            </>
+          ) : (
+            <>
+              <p className="font-medium">Playing as a guest</p>
+              <p className="text-muted-foreground">Create an account to keep your progress safe.</p>
+            </>
+          )}
+        </div>
+        <Link href="/account">
+          <Button size="sm" data-testid="button-account">
+            {cloud.account ? "Manage" : "Sign in"}
+          </Button>
+        </Link>
+      </div>
       <p className="text-sm" data-testid="cloud-state">
         {cloud.error
           ? "Can't reach the cloud right now. Your progress is safe on this device and will back up when you're online."

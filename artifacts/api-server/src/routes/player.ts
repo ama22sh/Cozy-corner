@@ -31,19 +31,6 @@ router.post("/auth/logout", requirePlayer, async (_req, res) => {
   res.status(204).end();
 });
 
-/** GET /api/me — who is signed in. */
-router.get("/me", requirePlayer, async (_req, res) => {
-  const [p] = await db
-    .select({ playerId: playersTable.id, displayName: playersTable.displayName, createdAt: playersTable.createdAt })
-    .from(playersTable)
-    .where(eq(playersTable.id, res.locals.playerId as string));
-  if (!p) {
-    res.status(404).json({ error: "Player not found." });
-    return;
-  }
-  res.json({ ...p, isGuest: true });
-});
-
 /**
  * DELETE /api/me — deletes the player and everything stored for them
  * (tokens and cloud save). Google Play requires apps with accounts to offer this.

@@ -8,7 +8,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { authTokensTable, db, playersTable } from "@workspace/db";
 
 const TOKEN_PREFIX = "cc_";
@@ -21,6 +21,27 @@ export function newToken(): string {
 
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
+}
+
+/** A new login token for an existing player (after signing in). */
+export async function issueToken(playerId: string): Promise<string> {
+  const token = newToken();
+  await db.insert(authTokensTable).values({ playerId, tokenHash: hashToken(token) });
+  return token;
+}
+
+/** Signs the player out everywhere (after a password change or reset), optionally keeping one token. */
+export async function revokeTokens(playerId: string, keepTokenId?: string): Promise<void> {
+  await db
+    .update(authTokensTable)
+    .set({ revokedAt: new Date() })
+    .where(
+      and(
+        eq(authTokensTable.playerId, playerId),
+        isNull(authTokensTable.revokedAt),
+        ...(keepTokenId ? [ne(authTokensTable.id, keepTokenId)] : []),
+      ),
+    );
 }
 
 /** Creates a guest player and its first token. */

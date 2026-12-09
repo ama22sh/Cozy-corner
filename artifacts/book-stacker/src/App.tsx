@@ -10,6 +10,7 @@ import LevelSelect from "@/pages/LevelSelect";
 import Game from "@/pages/Game";
 import HowToPlay from "@/pages/HowToPlay";
 import Settings from "@/pages/Settings";
+import Account from "@/pages/Account";
 import StoryLibrary from "@/pages/StoryLibrary";
 import Decorations from "@/pages/Decorations";
 import StoryReader from "@/pages/StoryReader";
@@ -79,6 +80,7 @@ function Router() {
       <Route path="/how" component={HowToPlay} />
       <Route path="/shop" component={Shop} />
       <Route path="/settings" component={Settings} />
+      <Route path="/account" component={Account} />
       <Route path="/library" component={StoryLibrary} />
       <Route path="/decorations" component={Decorations} />
       <Route path="/read/:id">

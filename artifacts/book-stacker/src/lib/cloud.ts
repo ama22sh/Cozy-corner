@@ -20,7 +20,7 @@ const EXPLICIT = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/
  * game has no server of its own, so it needs VITE_API_URL at build time, and
  * cloud save stays off without it.
  */
-const API: string | null = EXPLICIT
+export const API: string | null = EXPLICIT
   ? `${EXPLICIT}/api`
   : PACKED
     ? null
@@ -36,7 +36,7 @@ const STATE_KEY = "cozy-cloud-v1";
 const EVENT = "cozy-cloud-changed";
 const EVERY_MS = 30_000;
 
-type State = {
+export type State = {
   token: string;
   playerId: string;
   /** Cloud version this device last matched (0 = never synced). */
@@ -44,11 +44,16 @@ type State = {
   /** Fingerprint of the last data uploaded or downloaded. */
   lastSynced: string | null;
   lastSyncedAt: number | null;
+  /** The account signed in on this device (null for a guest), kept for showing offline. */
+  account?: AccountInfo | null;
 };
+
+export type AccountInfo = { email: string; displayName: string | null; emailVerified: boolean };
 
 export type CloudStatus = {
   enabled: boolean;
   playerId: string | null;
+  account: AccountInfo | null;
   lastSyncedAt: number | null;
   /** The last attempt failed (offline, server down…). Retried automatically. */
   error: boolean;
@@ -56,7 +61,7 @@ export type CloudStatus = {
 
 let lastError = false;
 
-function readState(): State | null {
+export function readState(): State | null {
   try {
     const raw = localStorage.getItem(STATE_KEY);
     return raw ? (JSON.parse(raw) as State) : null;
@@ -64,7 +69,7 @@ function readState(): State | null {
     return null;
   }
 }
-function writeState(s: State | null) {
+export function writeState(s: State | null) {
   try {
     if (s) localStorage.setItem(STATE_KEY, JSON.stringify(s));
     else localStorage.removeItem(STATE_KEY);
@@ -74,10 +79,36 @@ function writeState(s: State | null) {
   window.dispatchEvent(new Event(EVENT));
 }
 
-type Snapshot = Record<string, string>;
+/** Email of an account whose sign-in stopped working on this device (password changed elsewhere…). */
+const SIGNED_OUT_KEY = "cozy-cloud-signed-out";
+export function signedOutEmail(): string | null {
+  try {
+    return localStorage.getItem(SIGNED_OUT_KEY);
+  } catch {
+    return null;
+  }
+}
+export function clearSignedOutNotice() {
+  try {
+    localStorage.removeItem(SIGNED_OUT_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+/** The server refused this device's sign-in: remember who it was, then carry on as a new guest. */
+function signedOut(s: State) {
+  try {
+    if (s.account) localStorage.setItem(SIGNED_OUT_KEY, s.account.email);
+  } catch {
+    /* storage unavailable */
+  }
+  writeState(null);
+}
+
+export type Snapshot = Record<string, string>;
 
 /** The game's saved keys, in a stable order. */
-function snapshot(): Snapshot {
+export function snapshot(): Snapshot {
   const out: Snapshot = {};
   try {
     const keys: string[] = [];
@@ -93,7 +124,7 @@ function snapshot(): Snapshot {
 }
 
 /** Short fingerprint (FNV-1a) so the bookkeeping does not store a second copy of the save. */
-function fingerprint(s: Snapshot): string {
+export function fingerprint(s: Snapshot): string {
   const str = JSON.stringify(s);
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) {
@@ -104,7 +135,7 @@ function fingerprint(s: Snapshot): string {
 }
 
 /** How far a save has got: finished levels and stars count most, then how much is stored. */
-function progressScore(s: Snapshot | null): number {
+export function progressScore(s: Snapshot | null): number {
   if (!s) return 0;
   let score = Object.keys(s).length;
   try {
@@ -117,7 +148,7 @@ function progressScore(s: Snapshot | null): number {
 }
 
 /** Replaces this device's saved keys with a cloud copy, then restarts the game so every screen reads it. */
-function applyAndReload(data: Snapshot) {
+export function applyAndReload(data: Snapshot) {
   try {
     for (const k of Object.keys(snapshot())) if (!(k in data)) localStorage.removeItem(k);
     for (const [k, v] of Object.entries(data)) if (SAVE_KEY.test(k) && !DEVICE_ONLY.has(k)) localStorage.setItem(k, v);
@@ -127,7 +158,7 @@ function applyAndReload(data: Snapshot) {
   window.location.reload();
 }
 
-async function call<T>(path: string, init: RequestInit & { token?: string } = {}): Promise<{ status: number; body: T }> {
+export async function call<T>(path: string, init: RequestInit & { token?: string } = {}): Promise<{ status: number; body: T }> {
   const { token, ...rest } = init;
   const res = await fetch(`${API}${path}`, {
     ...rest,
@@ -140,7 +171,7 @@ async function call<T>(path: string, init: RequestInit & { token?: string } = {}
   return { status: res.status, body };
 }
 
-type CloudSave = { data: Snapshot | null; version: number };
+export type CloudSave = { data: Snapshot | null; version: number };
 
 async function ensureSignedIn(): Promise<State | null> {
   const s = readState();
@@ -175,7 +206,7 @@ async function upload(s: State, data: Snapshot, baseVersion: number, firstRun: b
   }
   if (r.status === 401) {
     // The sign-in was revoked or the player deleted: start over as a new guest next time.
-    writeState(null);
+    signedOut(s);
     return;
   }
   throw new Error(`cloud save failed (${r.status})`);
@@ -192,7 +223,7 @@ async function syncOnce(firstRun: boolean): Promise<void> {
   if (s.version === 0 || firstRun) {
     // First sync on this device (or a fresh start): look before overwriting anything.
     const r = await call<CloudSave>("/save", { token: s.token });
-    if (r.status === 401) return writeState(null);
+    if (r.status === 401) return signedOut(s);
     if (r.status !== 200) throw new Error(`cloud read failed (${r.status})`);
     const cloud = r.body;
     if (cloud.data && cloud.version !== s.version && progressScore(cloud.data) > progressScore(local)) {
@@ -208,8 +239,19 @@ async function syncOnce(firstRun: boolean): Promise<void> {
   return upload(s, local, s.version, false);
 }
 
+/** While signing in or out, syncing waits, so nothing is uploaded to the wrong player. */
+let paused = false;
+export async function pauseSync(): Promise<void> {
+  paused = true;
+  await running;
+}
+export function resumeSync() {
+  paused = false;
+}
+
 /** Runs one sync, unless one is already running. Never throws. */
 export function syncNow(firstRun = false): Promise<void> {
+  if (paused) return Promise.resolve();
   running ??= syncOnce(firstRun)
     .then(() => {
       lastError = false;
@@ -240,7 +282,13 @@ export function startCloudSync() {
 
 export function cloudStatus(): CloudStatus {
   const s = readState();
-  return { enabled: API !== null, playerId: s?.playerId ?? null, lastSyncedAt: s?.lastSyncedAt ?? null, error: lastError };
+  return {
+    enabled: API !== null,
+    playerId: s?.playerId ?? null,
+    account: s?.account ?? null,
+    lastSyncedAt: s?.lastSyncedAt ?? null,
+    error: lastError,
+  };
 }
 
 export function useCloudStatus(): CloudStatus {
