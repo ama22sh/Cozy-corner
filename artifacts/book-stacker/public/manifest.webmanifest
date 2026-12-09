@@ -1,0 +1,10 @@
+{
+  "name": "Cozy Corner",
+  "short_name": "Cozy Corner",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1c120c",
+  "theme_color": "#1c120c",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

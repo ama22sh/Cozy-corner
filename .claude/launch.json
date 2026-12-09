@@ -1,0 +1,47 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "book-stacker",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "artifacts/book-stacker/node_modules/vite/bin/vite.js",
+        "--config",
+        "artifacts/book-stacker/vite.config.ts",
+        "artifacts/book-stacker",
+        "--port",
+        "5173"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "api-server",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "artifacts/api-server/dev-local.mjs"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "game-web (packed app)",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "mobile/scripts/preview-game-web.mjs"
+      ],
+      "port": 5190
+    },
+    {
+      "name": "expo (mobile)",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "mobile/node_modules/expo/bin/cli",
+        "start",
+        "mobile",
+        "--lan",
+        "--port",
+        "8081"
+      ],
+      "port": 8081
+    }
+  ]
+}

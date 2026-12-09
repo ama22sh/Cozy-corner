@@ -1,0 +1,245 @@
+/* ===========================================================================
+ * Level colour skins (Settings → Colour theme). The level page sets
+ * <html data-skin="ocean"> only while a level is open (see pages/Game.tsx),
+ * so menus always keep the classic look.
+ *
+ * Ocean Blue changes the level backdrop only: a new wall (OceanWall in
+ * components/OceanDecor.tsx), new blue decorations, the wall lamp and the
+ * quote board. Shelves, the books column and the buttons keep their colours.
+ * Palette: navy #08264A, classic blue #0F4C82, #1F5D96, #5A8CC4, sky #78B3E8.
+ * ======================================================================== */
+:root {
+  /* Level backdrop lights and desk (rgb triplets). */
+  --g-lamp-core: 255 205 135;
+  --g-lamp-warm: 235 150 70;
+  --g-flame: 255 170 80;
+  --g-desk-top: 46 33 22;
+  --g-desk-front: 14 9 5;
+  --g-shadow: 10 4 0;
+}
+
+:root[data-skin="ocean"] {
+  --g-lamp-core: 205 228 255;
+  --g-lamp-warm: 110 170 235;
+  --g-desk-top: 16 38 66;
+  --g-desk-front: 4 12 26;
+  --g-shadow: 0 6 18;
+
+  /* Wall lamp: brass → steel blue, warm shade → cool white. */
+  --lamp-brass-1: #0b3560;
+  --lamp-brass-2: #5a8cc4;
+  --lamp-brass-3: #b9d8f5;
+  --lamp-brass-4: #0f4c82;
+  --lamp-on-1: #f4f9ff;
+  --lamp-on-2: #cfe5fa;
+  --lamp-on-3: #8cc2f0;
+  --lamp-off-1: #3f6a96;
+  --lamp-off-2: #1f3d5e;
+  --lamp-beam-1: #dcebfa;
+  --lamp-beam-2: #b9d8f5;
+  --lamp-ink: #071d3a;
+  --lamp-trim: #cfe5fa;
+  --lamp-pleat: #0f4c82;
+  --lamp-rim: #eef6fd;
+
+  /* Quote board on the wall: blue frame, chain and nail. */
+  --sign-frame: linear-gradient(135deg, #5a8cc4, #1f5d96 45%, #0b3560 80%, #2c6aa6);
+  --sign-chain: #3f6a96;
+  --sign-nail: #5a8cc4;
+  --sign-ink: #071d3a;
+  --sign-glint: #dcebfa;
+  /* Quote board page (on the wall and opened large): light blue paper, navy ink. */
+  --sign-paper: radial-gradient(ellipse 85% 80% at 60% 45%, #f2f8fe, #d6e8f8 60%, #a9cbe8 100%);
+  --sign-paper-shade: rgba(15,76,130,.45);
+  --sign-text: #0b2f57;
+  --sign-orn: #1f5d96;
+  --sign-button: radial-gradient(circle at 35% 28%, #ffffff, #e3f0fc 45%, #a9cdef 100%);
+  --sign-button-ink: #0f4c82;
+}
+
+/* ── Ocean Blue cabinet: classic-blue lacquer with a soft sheen and brush
+ *    marks, white piping; inside, navy beadboard lit from above. ── */
+:root[data-skin="ocean"] .shelf-wood {
+  background-image:
+    linear-gradient(180deg, rgba(220,235,250,.22) 0, rgba(220,235,250,0) 18%),
+    repeating-linear-gradient(90deg, transparent 0 9px, rgba(255,255,255,.035) 9px 10px, transparent 10px 23px, rgba(0,0,0,.08) 23px 24px),
+    linear-gradient(180deg, #2c6aa6, #0f4c82 55%, #0b3560);
+  box-shadow:
+    inset 0 2px 0 rgba(220,235,250,.55),
+    inset 0 0 0 1px rgba(220,235,250,.18),
+    inset 0 -3px 6px rgba(0,0,0,.45);
+}
+:root[data-skin="ocean"] .shelf-back {
+  background-image:
+    radial-gradient(ellipse 80% 100% at 50% 0%, rgba(120,179,232,.30), transparent 70%),
+    repeating-linear-gradient(90deg,
+      rgba(0,0,0,.45) 0 2px,
+      rgba(156,200,240,.10) 2px 3px,
+      transparent 3px 18px),
+    linear-gradient(180deg, #0d3866, #071d3a);
+  box-shadow:
+    inset 0 12px 20px rgba(0,0,0,.65),
+    inset 0 -4px 8px rgba(0,0,0,.5),
+    inset 10px 0 16px rgba(0,0,0,.45),
+    inset -10px 0 16px rgba(0,0,0,.45);
+}
+:root[data-skin="ocean"] .tray-scroll { scrollbar-color: #9cc8f0 #071d3a; }
+:root[data-skin="ocean"] .tray-scroll::-webkit-scrollbar-track { background: #071d3a; }
+:root[data-skin="ocean"] .tray-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, #5a8cc4, #dcebfa);
+  border-color: #071d3a;
+}
+
+/* ── Ocean Blue menu pages (Settings, level list): the page's UI colours
+ *    — cards, buttons, switches, headings — in navy and sky blue. ── */
+:root[data-skin="ocean"] .ocean-page {
+  --background: 213 80% 8%;
+  --foreground: 208 60% 92%;
+  --border: 210 50% 22%;
+  --card: 212 70% 13%;
+  --card-foreground: 208 60% 92%;
+  --card-border: 210 50% 24%;
+  --popover: 212 70% 13%;
+  --popover-foreground: 208 60% 92%;
+  --primary: 209 72% 69%;
+  --primary-foreground: 213 80% 10%;
+  --secondary: 210 55% 19%;
+  --secondary-foreground: 208 60% 92%;
+  --muted: 211 50% 16%;
+  --muted-foreground: 210 30% 68%;
+  --accent: 208 79% 28%;
+  --accent-foreground: 208 60% 92%;
+  --input: 210 50% 24%;
+  --ring: 209 72% 69%;
+  background: #071d3a;
+  color: hsl(var(--foreground));
+}
+
+/* ── Ocean Blue life books (BooksMeter): sky-blue halo and cool white shine ── */
+:root[data-skin="ocean"] {
+  --life-glow: rgba(120, 179, 232, .85);
+  --life-shine: rgba(214, 234, 255, .75);
+}
+
+/* ===========================================================================
+ * Forest Green: the Ocean Blue skin recoloured to deep emerald (generated with
+ * the same hue shift as tint() in lib/skin.ts). Palette: #1D2E28, #14452F,
+ * #0F5132, #0A5C36, jade #4E9777.
+ * ======================================================================== */
+/* ── Forest Green cabinet: emerald lacquer with a soft sheen and brush
+ *    marks, jade piping; inside, dark green beadboard lit from above. ── */
+:root[data-skin="forest"] .shelf-back {
+  background-image:
+    radial-gradient(ellipse 80% 100% at 50% 0%, rgba(114, 189, 151,.30), transparent 70%),
+    repeating-linear-gradient(90deg,
+      rgba(0,0,0,.45) 0 2px,
+      rgba(151, 208, 179,.10) 2px 3px,
+      transparent 3px 18px),
+    linear-gradient(180deg, #044125, #002315);
+  box-shadow:
+    inset 0 12px 20px rgba(0,0,0,.65),
+    inset 0 -4px 8px rgba(0,0,0,.5),
+    inset 10px 0 16px rgba(0,0,0,.45),
+    inset -10px 0 16px rgba(0,0,0,.45);
+}
+:root[data-skin="forest"] .tray-scroll { scrollbar-color: #97d0b3 #002315; }
+:root[data-skin="forest"] .tray-scroll::-webkit-scrollbar-track { background: #002315; }
+:root[data-skin="forest"] .tray-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, #4e9777, #daeee4);
+  border-color: #002315;
+}
+
+/* ── Forest Green menu pages (Settings, level list): the page's UI colours
+ *    — cards, buttons, switches, headings — in deep forest green and jade. ── */
+:root[data-skin="forest"] .ocean-page {
+  --background: 154 100% 5%;
+  --foreground: 152 32% 90%;
+  --border: 152 45% 16%;
+  --card: 154 76% 8%;
+  --card-foreground: 152 32% 90%;
+  --card-border: 153 46% 18%;
+  --popover: 154 76% 8%;
+  --popover-foreground: 152 32% 90%;
+  --primary: 150 37% 59%;
+  --primary-foreground: 154 100% 5%;
+  --secondary: 152 51% 14%;
+  --secondary-foreground: 152 32% 90%;
+  --muted: 152 47% 12%;
+  --muted-foreground: 152 18% 63%;
+  --accent: 149 81% 18%;
+  --accent-foreground: 152 32% 90%;
+  --input: 153 46% 18%;
+  --ring: 150 37% 59%;
+  background: #002315;
+  color: hsl(var(--foreground));
+}
+
+/* ── Forest Green life books (BooksMeter): jade halo and pale green shine ── */
+:root[data-skin="forest"] {
+  --life-glow: rgba(114, 189, 151, .85);
+  --life-shine: rgba(210, 238, 225, .75);
+}
+
+/* ── Forest Green level backdrop: its own forest scene (components/ForestDecor.tsx).
+ *    The wall lamp keeps its warm brass and cream light (the :root defaults);
+ *    the desk is dark oak, the quote board mossy wood on parchment. ── */
+:root[data-skin="forest"] {
+  --g-lamp-core: 255 236 180;
+  --g-lamp-warm: 220 200 120;
+  --g-flame: 214 255 140; /* firefly jar */
+  --g-desk-top: 30 68 44;
+  --g-desk-front: 7 24 15;
+  --g-shadow: 2 10 5;
+
+  --sign-frame: linear-gradient(135deg, #7a6a3a, #4a3c1e 40%, #2c3a1e 75%, #56683a);
+  --sign-chain: #8a7048;
+  --sign-nail: #6b4a26;
+  --sign-glint: #e9d39a;
+}
+
+/* Forest cabinet: green-stained oak with visible grain and a warm top edge. */
+:root[data-skin="forest"] .shelf-wood {
+  background-image:
+    linear-gradient(180deg, rgba(233,211,154,.28) 0, rgba(233,211,154,0) 16%),
+    repeating-linear-gradient(90deg, transparent 0 6px, rgba(0,0,0,.12) 6px 7px, transparent 7px 15px, rgba(255,240,200,.05) 15px 16px, transparent 16px 27px),
+    linear-gradient(180deg, #2a5a3c, #174530 55%, #0f3322);
+  box-shadow:
+    inset 0 2px 0 rgba(233,211,154,.55),
+    inset 0 0 0 1px rgba(233,211,154,.15),
+    inset 0 -3px 6px rgba(0,0,0,.45);
+}
+
+/* Fireflies over the forest and inside the jar. */
+@keyframes forest-firefly-drift {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(14px, -10px); }
+  50% { transform: translate(-6px, -22px); }
+  75% { transform: translate(-16px, -6px); }
+}
+@keyframes forest-firefly-blink {
+  0%, 100% { opacity: .15; }
+  40%, 60% { opacity: 1; }
+}
+.forest-firefly {
+  background: radial-gradient(circle, #fbffd6 0 30%, #d8ff7a 55%, transparent 72%);
+  box-shadow: 0 0 10px 4px rgba(214, 255, 120, .45);
+  animation: forest-firefly-drift 9s ease-in-out infinite, forest-firefly-blink 3.2s ease-in-out infinite;
+}
+@keyframes forest-jar-bug {
+  0%, 100% { opacity: .35; }
+  50% { opacity: 1; }
+}
+.forest-jar-bug { animation: forest-jar-bug 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .forest-firefly, .forest-jar-bug { animation: none; }
+}
+
+/* Sleeping cat (Decorations desk prop): a slow breath. */
+@keyframes cat-breathe {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(1.035); }
+}
+.cat-breathe { animation: cat-breathe 3.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .cat-breathe { animation: none; }
+}

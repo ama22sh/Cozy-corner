@@ -1,0 +1,164 @@
+import { motion } from "framer-motion";
+import { Star, ArrowRight, RefreshCw, List, Coins, Gift } from "lucide-react";
+import { LostBook } from "@/components/BooksMeter";
+import { Link } from "wouter";
+import { Button } from "@/components/ui/button";
+import { rewardLabel, type Milestone } from "@/lib/unlocks";
+
+type Props = {
+  status: "won" | "lost";
+  stars: number;
+  moves: number;
+  elapsed: number;
+  reason?: string;
+  hasNext: boolean;
+  nextHref?: string;
+  onRestart: () => void;
+  /** Books left after a loss. */
+  booksLeft?: number;
+  /** Coins paid out for this win (0 when nothing new was earned). */
+  coinsEarned?: number;
+  /** Level-progress rewards this win reached (Library, themes, power-ups). */
+  rewards?: Milestone[];
+};
+
+export function CompleteOverlay({
+  status,
+  stars,
+  moves,
+  elapsed,
+  reason,
+  hasNext,
+  nextHref,
+  onRestart,
+  booksLeft,
+  coinsEarned,
+  rewards,
+}: Props) {
+  const won = status === "won";
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      data-testid={won ? "overlay-won" : "overlay-lost"}
+    >
+      <motion.div
+        initial={{ scale: 0.85, y: 20 }}
+        animate={{ scale: 1, y: 0 }}
+        transition={{ type: "spring", stiffness: 280, damping: 24 }}
+        className="bg-card border-2 border-primary rounded-lg shadow-2xl p-8 max-w-md w-full text-center"
+      >
+        <h2 className="font-display text-3xl mb-2 text-primary">
+          {won ? "Shelved!" : "Out of Order"}
+        </h2>
+        <p className="text-muted-foreground font-serif italic mb-6">
+          {won
+            ? "Every volume found its place."
+            : reason ?? "The shelf was not completed."}
+        </p>
+
+        {!won && booksLeft !== undefined && (
+          <LostBook booksLeft={booksLeft} />
+        )}
+
+        {won && (
+          <>
+            <div className="flex justify-center gap-2 mb-6" data-testid="stars-display">
+              {[1, 2, 3].map((i) => (
+                <motion.div
+                  key={i}
+                  initial={{ scale: 0, rotate: -180 }}
+                  animate={{ scale: 1, rotate: 0 }}
+                  transition={{ delay: 0.2 + i * 0.15, type: "spring" }}
+                >
+                  <Star
+                    className={`w-12 h-12 ${
+                      i <= stars
+                        ? "fill-amber-400 text-amber-400"
+                        : "text-muted-foreground/30"
+                    }`}
+                  />
+                </motion.div>
+              ))}
+            </div>
+            {coinsEarned !== undefined && (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.8 }}
+                className="flex items-center justify-center gap-1.5 mb-5 text-amber-400 font-serif"
+                data-testid="coins-earned"
+              >
+                <Coins className="w-5 h-5" />
+                {coinsEarned > 0 ? (
+                  <span className="text-lg">+{coinsEarned} coins</span>
+                ) : (
+                  <span className="text-sm text-muted-foreground italic">Beat your best stars to earn more coins</span>
+                )}
+              </motion.div>
+            )}
+            {rewards && rewards.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ delay: 1, type: "spring", stiffness: 260, damping: 18 }}
+                className="mb-6 rounded-md border border-amber-400/60 bg-amber-400/10 px-4 py-3 text-left"
+                data-testid="rewards-unlocked"
+              >
+                {rewards.map((m) => (
+                  <div key={m.level} className="flex items-start gap-3 py-1">
+                    <Gift className="w-6 h-6 shrink-0 text-amber-300" />
+                    <div>
+                      <div className="font-serif text-lg text-amber-200 leading-tight">Unlocked: {m.title}</div>
+                      <div className="text-sm text-muted-foreground">{m.rewards.map(rewardLabel).join(" · ")}</div>
+                    </div>
+                  </div>
+                ))}
+              </motion.div>
+            )}
+            <div className="flex justify-center gap-6 text-sm font-mono mb-6">
+              <div>
+                <div className="text-muted-foreground text-xs">MOVES</div>
+                <div className="text-lg">{moves}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground text-xs">TIME</div>
+                <div className="text-lg">
+                  {Math.floor(elapsed / 60)}:
+                  {(Math.floor(elapsed) % 60).toString().padStart(2, "0")}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <Button
+            variant="outline"
+            onClick={onRestart}
+            className="flex-1"
+            data-testid="button-overlay-restart"
+          >
+            <RefreshCw className="w-4 h-4 mr-2" />
+            Try Again
+          </Button>
+          <Link href="/levels" className="flex-1">
+            <Button variant="outline" className="w-full" data-testid="button-overlay-levels">
+              <List className="w-4 h-4 mr-2" />
+              Levels
+            </Button>
+          </Link>
+          {won && hasNext && nextHref && (
+            <Link href={nextHref} className="flex-1">
+              <Button className="w-full" data-testid="button-overlay-next">
+                Next
+                <ArrowRight className="w-4 h-4 ml-2" />
+              </Button>
+            </Link>
+          )}
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}

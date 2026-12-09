@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Cozy Corner",
+    "slug": "cozy-corner",
+    "version": "1.0.0",
+    "orientation": "landscape",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#1c120c",
+    "ios": {
+      "supportsTablet": true,
+      "requireFullScreen": true,
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        },
+        "UIStatusBarHidden": true
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#1c120c",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.cozycorner.bookstacker",
+      "versionCode": 1
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "./plugins/withGameAssets"
+    ],
+    "owner": "125dev",
+    "extra": {
+      "eas": {
+        "projectId": "6306010b-4efa-4442-879e-c2aec8b9fe5b"
+      }
+    }
+  }
+}

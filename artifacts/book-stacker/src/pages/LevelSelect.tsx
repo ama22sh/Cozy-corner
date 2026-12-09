@@ -1,0 +1,289 @@
+import { useEffect, useRef } from "react";
+import { Link } from "wouter";
+import { motion } from "framer-motion";
+import { ArrowLeft, Lock, Star, Clock, Play, Gift } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { BooksMeter } from "@/components/BooksMeter";
+import { levels } from "@/game/levels";
+import type { Level } from "@/game/types";
+import { loadProgress, UNLOCK_ALL_LEVELS, type LevelResult } from "@/lib/storage";
+import { isForest, isOcean, PORCELAIN, tint, tw, usePageSkin } from "@/lib/skin";
+import { MILESTONES, rewardLabel } from "@/lib/unlocks";
+import { RewardPreview } from "@/components/RewardPreview";
+
+/** Every level cover uses the same warm leather brown (classic blue with Ocean Blue). */
+const COVER: [string, string] = ["#7a4a2a", "#4a2a14"];
+const OCEAN_COVER: [string, string] = ["#2c6aa6", "#0b3560"];
+
+/**
+ * Tailwind classes for the cover details: gold on brown, or porcelain white
+ * and sky blue on classic blue with the Ocean Blue colour theme.
+ */
+const LOOK = {
+  classic: {
+    star: "fill-amber-400 text-amber-400 drop-shadow",
+    ring: "ring-amber-300",
+    glow: "0 0 22px rgba(251,191,36,.45), 0 8px 18px rgba(0,0,0,.45)",
+    pages: "bg-amber-50/30",
+    frame: "border-amber-300/35",
+    label: "text-amber-200/70",
+    number: "text-amber-200",
+    name: "text-amber-50/85",
+    play: "bg-amber-300 text-amber-950",
+    clock: "text-amber-200/80",
+    ribbon: "bg-red-700",
+  },
+  ocean: {
+    star: "fill-sky-100 text-sky-100 drop-shadow",
+    ring: "ring-sky-200",
+    glow: "0 0 22px rgba(120,179,232,.6), 0 8px 18px rgba(0,8,24,.5)",
+    pages: "bg-sky-50/50",
+    frame: "border-sky-100/45",
+    label: "text-sky-200/80",
+    number: "text-white",
+    name: "text-sky-50/90",
+    play: "bg-white text-[#0f4c82]",
+    clock: "text-sky-100/90",
+    ribbon: "bg-sky-200",
+  },
+};
+const look = () => {
+  if (!isOcean()) return LOOK.classic;
+  // Forest Green: the same look with emerald classes (see tw in lib/skin.ts)
+  return isForest() ? (Object.fromEntries(Object.entries(LOOK.ocean).map(([k, v]) => [k, tw(v)])) as typeof LOOK.ocean) : LOOK.ocean;
+};
+
+/** Ocean Blue: plain dark navy page behind the covers. */
+const OCEAN_PAGE_BG: React.CSSProperties = { background: "#071d3a" };
+
+function fmtTime(sec: number) {
+  return `${Math.floor(sec / 60)}:${(Math.floor(sec) % 60).toString().padStart(2, "0")}`;
+}
+
+function Stars({ value, size = "w-3.5 h-3.5" }: { value: number; size?: string }) {
+  return (
+    <div className="flex gap-0.5">
+      {[1, 2, 3].map((i) => (
+        <Star
+          key={i}
+          className={`${size} ${i <= value ? look().star : "text-white/20"}`}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** One level, drawn as a small book cover. */
+function LevelCover({
+  lvl,
+  result,
+  locked,
+  current,
+}: {
+  lvl: Level;
+  result?: LevelResult;
+  locked: boolean;
+  current: boolean;
+}) {
+  const done = !!result?.completed;
+  const timed = !!lvl.constraints?.timeLimit;
+
+  if (locked) {
+    return (
+      <div
+        className="relative aspect-[3/4] rounded-r-md rounded-l-sm border border-dashed border-border bg-black/25 flex flex-col items-center justify-center gap-2 text-muted-foreground/60"
+        data-testid={`level-${lvl.id}-locked`}
+      >
+        <Lock className="w-6 h-6" />
+        <div className="font-serif text-lg">{lvl.id}</div>
+      </div>
+    );
+  }
+
+  const L = look();
+  const milestone = MILESTONES.find((m) => m.level === lvl.id);
+  const [light, dark] = isOcean() ? (OCEAN_COVER.map(tint) as [string, string]) : COVER;
+  return (
+    <Link href={`/play/${lvl.id}`}>
+      <motion.button
+        whileHover={{ y: -6, rotate: -1.5 }}
+        whileTap={{ scale: 0.96 }}
+        transition={{ type: "spring", stiffness: 400, damping: 22 }}
+        className={`group relative w-full aspect-[3/4] rounded-r-md rounded-l-sm overflow-hidden text-left ${
+          current ? `ring-2 ${L.ring} ring-offset-2 ring-offset-background` : ""
+        }`}
+        style={{
+          background: `linear-gradient(160deg, ${light} 0%, ${dark} 100%)`,
+          boxShadow: current
+            ? tint(L.glow)
+            : tint("0 6px 14px rgba(0,0,0,.4)"),
+          opacity: done || current ? 1 : 0.88,
+        }}
+        data-testid={`level-${lvl.id}`}
+        data-current={current || undefined}
+      >
+        {/* spine */}
+        <div
+          className="absolute inset-y-0 left-0 w-[10%] border-r border-black/30"
+          style={{ background: `linear-gradient(90deg, ${dark}, rgba(0,0,0,.15))` }}
+        />
+        {/* page edges */}
+        <div className={`absolute inset-y-1 right-0 w-[3px] ${L.pages} rounded-l`} />
+        {/* gold frame */}
+        <div className={`absolute inset-[9%] left-[17%] rounded-sm border ${L.frame}`} />
+
+        <div className="relative h-full flex flex-col items-center justify-between pl-[12%] pr-[4%] py-[12%] text-center">
+          <div className={`mt-1.5 text-[10px] uppercase tracking-[0.2em] ${L.label}`}>Level</div>
+          <div>
+            <div className={`font-serif text-3xl sm:text-4xl leading-none ${L.number} drop-shadow-[0_2px_2px_rgba(0,0,0,.6)]`}>
+              {lvl.id}
+            </div>
+            <div className={`mt-1.5 text-[11px] font-serif ${L.name} leading-tight line-clamp-2 px-1`}>
+              {lvl.name}
+            </div>
+          </div>
+          {/* Stars and the Play tag share one spot on the cover. */}
+          <div className="relative self-stretch mb-5 h-5 flex items-center justify-center">
+            {/* The real reward, right above the stars and inside the gold frame
+                (6% in from this row's edges = the frame line), so the level
+                number and name stay in the same place on every card. Rows wrap
+                instead of crossing the frame. */}
+            {milestone && (
+              <div
+                className="absolute bottom-full left-[6%] right-[6%] mb-1 flex items-end justify-center pointer-events-none"
+                data-testid={`level-${lvl.id}-reward`}
+              >
+                <RewardPreview rewards={milestone.rewards} collected={done} />
+              </div>
+            )}
+            {done ? (
+              <Stars value={result!.stars} />
+            ) : current ? (
+              <span className={`flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider ${L.play} rounded-full px-2 py-0.5 shadow`}>
+                <Play className="w-3 h-3 fill-current" /> Play
+              </span>
+            ) : (
+              <Stars value={0} />
+            )}
+          </div>
+        </div>
+
+        {done && (
+          <div className={`absolute top-0 left-[22%] w-3 h-6 ${L.ribbon} shadow`} style={{ clipPath: "polygon(0 0,100% 0,100% 100%,50% 75%,0 100%)" }} />
+        )}
+        {/* sheen */}
+        <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/0 to-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
+      </motion.button>
+    </Link>
+  );
+}
+
+export default function LevelSelect() {
+  // Ocean Blue colour theme reaches the level list too (dark navy page, covers, top bar).
+  usePageSkin();
+  const ocean = isOcean();
+  const progress = loadProgress();
+  const currentRef = useRef<HTMLDivElement>(null);
+
+  // The level to play next: the first one not yet completed.
+  const currentId = levels.find((l) => !progress.levels[l.id]?.completed)?.id ?? null;
+  const completed = levels.filter((l) => progress.levels[l.id]?.completed).length;
+
+  // Open the page scrolled to the level you're up to.
+  useEffect(() => {
+    if (completed === 0) return;
+    // Wait a beat so layout (and any route scroll reset) has settled.
+    const t = setTimeout(() => currentRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }), 120);
+    return () => clearTimeout(t);
+  }, [completed]);
+
+  return (
+    <div className="ocean-page min-h-screen pb-16" style={ocean ? { background: tint(OCEAN_PAGE_BG.background as string) } : undefined}>
+      {/* Top bar */}
+      <div
+        className="sticky top-0 z-30 bg-background/85 backdrop-blur border-b border-border"
+        style={ocean ? { background: PORCELAIN.pill, borderColor: tint("rgba(156,200,240,.45)") } : undefined}
+      >
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-3">
+          <Link href="/">
+            <Button variant="ghost" size="sm" data-testid="button-home">
+              <ArrowLeft className="w-4 h-4 sm:mr-1" />
+              <span className="hidden sm:inline">Home</span>
+            </Button>
+          </Link>
+          <h1 className="font-display text-2xl sm:text-3xl text-primary truncate" style={ocean ? { color: tint("#eef6fd") } : undefined}>
+            Choose a Level
+          </h1>
+          <div className="flex-1" />
+          <BooksMeter />
+        </div>
+      </div>
+
+      <div className="max-w-5xl mx-auto px-4">
+        <NextReward finished={(id) => !!progress.levels[id]?.completed} />
+        {/* All levels */}
+        <div className="mt-6 grid grid-cols-3 sm:grid-cols-5 md:grid-cols-5 gap-3 sm:gap-4">
+          {levels.map((lvl, i) => {
+            const locked = !UNLOCK_ALL_LEVELS && lvl.id > progress.highestUnlocked;
+            const current = lvl.id === currentId;
+            return (
+              <motion.div
+                key={lvl.id}
+                ref={current ? currentRef : undefined}
+                initial={{ opacity: 0, y: 12 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, margin: "80px" }}
+                transition={{ delay: (i % 6) * 0.03 }}
+              >
+                <LevelCover
+                  lvl={lvl}
+                  result={progress.levels[lvl.id]}
+                  locked={locked}
+                  current={current}
+                />
+              </motion.div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The next level-progress reward and how close it is: a goal to keep
+ * playing for (lib/unlocks.ts).
+ */
+function NextReward({ finished }: { finished: (id: number) => boolean }) {
+  const next = MILESTONES.find((m) => !finished(m.level));
+  if (!next) {
+    return (
+      <div className="mt-5 rounded-md border border-border bg-card/70 px-4 py-3 font-serif text-center" data-testid="next-reward">
+        Every reward collected. Master Librarian!
+      </div>
+    );
+  }
+  const prevLevel = MILESTONES.filter((m) => m.level < next.level).at(-1)?.level ?? 0;
+  const span = next.level - prevLevel;
+  let done = 0;
+  for (let id = prevLevel + 1; id <= next.level; id++) if (finished(id)) done++;
+  const left = span - done;
+  return (
+    <div className="mt-5 rounded-md border border-border bg-card/70 px-4 py-3" data-testid="next-reward">
+      <div className="flex items-center gap-3">
+        <Gift className="w-6 h-6 shrink-0 text-amber-300" />
+        <div className="min-w-0 flex-1">
+          <div className="font-serif text-base sm:text-lg leading-tight truncate">
+            Next reward at level {next.level}: <span className="text-primary">{next.title}</span>
+          </div>
+          <div className="text-xs text-muted-foreground truncate">
+            {next.rewards.map(rewardLabel).join(" · ")} — {left} level{left === 1 ? "" : "s"} to go
+          </div>
+        </div>
+      </div>
+      <div className="mt-2 h-2 rounded-full bg-black/30 overflow-hidden">
+        <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.round((done / span) * 100)}%` }} />
+      </div>
+    </div>
+  );
+}

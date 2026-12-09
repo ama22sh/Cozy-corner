@@ -1,0 +1,167 @@
+import { type ComponentType, type Ref, useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, BackHandler, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { StatusBar } from "expo-status-bar";
+import Constants from "expo-constants";
+import * as ScreenOrientation from "expo-screen-orientation";
+import { NavigationBar } from "expo-navigation-bar";
+import { WebView } from "react-native-webview";
+import type {
+  AndroidWebViewProps,
+  IOSWebViewProps,
+  WebViewNavigation,
+} from "react-native-webview/lib/WebViewTypes";
+
+/** The commands we use on the native WebView. */
+type WebViewHandle = { goBack(): void };
+/**
+ * The package's top-level type is a plain component without `ref` and with
+ * either-platform props; the real component takes both (each platform ignores
+ * the other's props) and forwards a ref.
+ */
+const GameWebView = WebView as unknown as ComponentType<
+  IOSWebViewProps & AndroidWebViewProps & { ref?: Ref<WebViewHandle> }
+>;
+
+/**
+ * Cozy Corner on a phone: the web game (artifacts/book-stacker) running full
+ * screen in a WebView, locked to landscape.
+ *
+ * - Installed APK (release build): the game is packed inside the app
+ *   (`npm run sync-game` + plugins/withGameAssets.js) and opened from its
+ *   files — no computer or internet needed.
+ * - Expo Go / development: the game is served by your computer (port 5173),
+ *   reached on the same machine that serves this Expo app, so edits show up
+ *   without rebuilding.
+ * To point somewhere else (e.g. a deployed build), set EXPO_PUBLIC_GAME_URL.
+ */
+const GAME_PORT = 5173;
+const PACKED_GAME = "file:///android_asset/web/index.html";
+/** True when the game is opened from the files packed in the APK. */
+const USE_PACKED = !__DEV__ && Platform.OS === "android" && !process.env.EXPO_PUBLIC_GAME_URL;
+
+function gameUrl(): string {
+  const fromEnv = process.env.EXPO_PUBLIC_GAME_URL;
+  if (fromEnv) return fromEnv;
+  if (USE_PACKED) return PACKED_GAME;
+  // e.g. "192.168.1.12:8081" — the computer running `expo start`.
+  const hostUri = Constants.expoConfig?.hostUri ?? "";
+  const host = hostUri.split(":")[0];
+  return `http://${host || "localhost"}:${GAME_PORT}/`;
+}
+
+const BG = "#1c120c";
+const INK = "#f5e6c8";
+
+export default function App() {
+  const [url] = useState(gameUrl);
+  const web = useRef<WebViewHandle>(null);
+  const canGoBack = useRef(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+
+  // Landscape only (app.json says so too; this also covers Expo Go).
+  useEffect(() => {
+    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
+  }, []);
+
+  // Android back button walks back through the game's pages first.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (canGoBack.current) {
+        web.current?.goBack();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, []);
+
+  const onNav = useCallback((nav: WebViewNavigation) => {
+    canGoBack.current = nav.canGoBack;
+  }, []);
+
+  const retry = () => {
+    setFailed(null);
+    setLoading(true);
+    setAttempt((n) => n + 1);
+  };
+
+  return (
+    <View style={styles.root}>
+      <StatusBar hidden />
+      <NavigationBar hidden />
+      {failed ? (
+        <View style={styles.center}>
+          <Text style={styles.title}>Can’t reach the game</Text>
+          <Text style={styles.body}>
+            Make sure the game’s dev server is running on your computer and your phone is on the same
+            Wi-Fi.
+          </Text>
+          <Text style={styles.mono}>{url}</Text>
+          <Text style={styles.small}>{failed}</Text>
+          <Pressable style={styles.button} onPress={retry}>
+            <Text style={styles.buttonText}>Try again</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <GameWebView
+          key={attempt}
+          ref={web}
+          source={{ uri: url }}
+          style={styles.web}
+          containerStyle={styles.web}
+          // Honour the page's <meta name="viewport"> so it can scale itself
+          // to fit the screen (see book-stacker/src/lib/appScale.ts).
+          scalesPageToFit
+          setBuiltInZoomControls={false}
+          setDisplayZoomControls={false}
+          textZoom={100}
+          bounces={false}
+          overScrollMode="never"
+          scrollEnabled
+          javaScriptEnabled
+          domStorageEnabled
+          // The packed game is opened from file:///android_asset/… and loads
+          // its pictures from files next to it.
+          originWhitelist={["*"]}
+          allowFileAccess={USE_PACKED}
+          allowFileAccessFromFileURLs={USE_PACKED}
+          mediaPlaybackRequiresUserAction={false}
+          allowsInlineMediaPlayback
+          allowsBackForwardNavigationGestures={false}
+          pullToRefreshEnabled={false}
+          setSupportMultipleWindows={false}
+          webviewDebuggingEnabled={__DEV__}
+          onNavigationStateChange={onNav}
+          // Testing aid: the game posts a short performance summary every few
+          // seconds; print it so it shows up in the `expo start` terminal.
+          onMessage={(e) => {
+            if (__DEV__) console.log("[game]", e.nativeEvent.data);
+          }}
+          onLoadEnd={() => setLoading(false)}
+          onError={(e) => setFailed(e.nativeEvent.description || "Network error")}
+          onHttpError={(e) => setFailed(`HTTP ${e.nativeEvent.statusCode}`)}
+        />
+      )}
+      {loading && !failed && (
+        <View style={[StyleSheet.absoluteFill, styles.center]} pointerEvents="none">
+          <ActivityIndicator color={INK} size="large" />
+          <Text style={[styles.small, { marginTop: 12 }]}>Opening Cozy Corner…</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: BG },
+  web: { flex: 1, backgroundColor: BG },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: BG },
+  title: { color: INK, fontSize: 22, fontWeight: "600", marginBottom: 8 },
+  body: { color: INK, opacity: 0.85, fontSize: 14, textAlign: "center", maxWidth: 520 },
+  mono: { color: "#e2a65a", fontSize: 14, marginTop: 10, fontFamily: "monospace" },
+  small: { color: INK, opacity: 0.6, fontSize: 12, marginTop: 6 },
+  button: { marginTop: 16, backgroundColor: "#7a3b1d", paddingHorizontal: 22, paddingVertical: 10, borderRadius: 8 },
+  buttonText: { color: INK, fontSize: 15, fontWeight: "600" },
+});
