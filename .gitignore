@@ -65,3 +65,4 @@ mobile/game-web/
 
 # Local development database (PGlite)
 lib/db/.pglite/
+.neon
