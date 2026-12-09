@@ -14,6 +14,9 @@ if (Number.isNaN(port) || port <= 0) {
 
 const basePath = process.env.BASE_PATH ?? "/";
 
+/** The live API server (Railway). Set VITE_API_URL to build the app against another one. */
+const PRODUCTION_API = "https://api-production-b645a4cf.up.railway.app";
+
 /**
  * `vite build --mode app`: a copy of the game packed inside the Android app
  * (mobile/), opened from file:///android_asset/web/index.html with no server.
@@ -37,7 +40,13 @@ export default defineConfig(async ({ mode }) => {
   const app = mode === "app";
   return {
   base: app ? "./" : basePath,
-  define: app ? { "import.meta.env.VITE_HASH_ROUTER": JSON.stringify("1") } : {},
+  define: app
+    ? {
+        "import.meta.env.VITE_HASH_ROUTER": JSON.stringify("1"),
+        // The packed game has no server of its own: cloud save talks to this one.
+        "import.meta.env.VITE_API_URL": JSON.stringify(process.env.VITE_API_URL ?? PRODUCTION_API),
+      }
+    : {},
   plugins: [
     react(),
     tailwindcss(),
