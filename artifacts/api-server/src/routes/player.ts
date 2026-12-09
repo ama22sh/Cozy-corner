@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { authTokensTable, db, playersTable, savesTable } from "@workspace/db";
 import { createGuest, requirePlayer } from "../lib/auth";
 import { MAX_SAVE_BYTES, putSaveSchema } from "../lib/saveData";
+import { checkSave } from "../lib/saveChecks";
 
 const router: IRouter = Router();
 
@@ -63,6 +64,22 @@ router.put("/save", requirePlayer, express.json({ limit: MAX_SAVE_BYTES }), asyn
   }
   const { data, baseVersion } = parsed.data;
   const playerId = res.locals.playerId as string;
+
+  // Refuse numbers the game can't produce (lib/saveChecks.ts). Growth is
+  // measured against the save this one replaces.
+  const [previous] =
+    baseVersion === 0
+      ? []
+      : await db
+          .select({ data: savesTable.data, updatedAt: savesTable.updatedAt })
+          .from(savesTable)
+          .where(and(eq(savesTable.playerId, playerId), eq(savesTable.version, baseVersion)));
+  const check = checkSave(data, previous ?? null);
+  if (!check.ok) {
+    req.log.warn({ playerId, rule: check.rule }, "save refused by plausibility check");
+    res.status(422).json({ error: check.message, rule: check.rule });
+    return;
+  }
 
   // One atomic statement each way, so two saves arriving at once cannot both win.
   const saved =

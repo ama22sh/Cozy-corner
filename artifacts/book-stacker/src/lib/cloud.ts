@@ -48,7 +48,7 @@ export type State = {
   account?: AccountInfo | null;
 };
 
-export type AccountInfo = { email: string; displayName: string | null; emailVerified: boolean };
+export type AccountInfo = { email: string | null; displayName: string | null; emailVerified: boolean };
 
 export type CloudStatus = {
   enabled: boolean;
@@ -98,7 +98,7 @@ export function clearSignedOutNotice() {
 /** The server refused this device's sign-in: remember who it was, then carry on as a new guest. */
 function signedOut(s: State) {
   try {
-    if (s.account) localStorage.setItem(SIGNED_OUT_KEY, s.account.email);
+    if (s.account) localStorage.setItem(SIGNED_OUT_KEY, s.account.email ?? "your account");
   } catch {
     /* storage unavailable */
   }

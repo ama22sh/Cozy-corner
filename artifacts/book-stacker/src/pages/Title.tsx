@@ -7,7 +7,6 @@ import {
   List,
   Settings as SettingsIcon,
   Library,
-  Smile,
   Coins,
   Sparkles,
   BookOpen,
@@ -177,11 +176,6 @@ export default function Title() {
         <Link href="/decorations">
           <MenuBookButton look={BOOK_LOOKS.decorations} icon={Paintbrush} data-testid="button-decorations">
             Decorations
-          </MenuBookButton>
-        </Link>
-        <Link href="/kids">
-          <MenuBookButton look={BOOK_LOOKS.kids} icon={Smile} data-testid="button-kids">
-            Kids Corner
           </MenuBookButton>
         </Link>
         <Link href="/shop">

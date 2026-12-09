@@ -38,7 +38,8 @@
     "extra": {
       "eas": {
         "projectId": "6306010b-4efa-4442-879e-c2aec8b9fe5b"
-      }
+      },
+      "googleWebClientId": "110182265071-m24raao4drih44re6i89so4k52iofo3h.apps.googleusercontent.com"
     }
   }
 }

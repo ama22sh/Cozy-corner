@@ -16,15 +16,13 @@ import Decorations from "@/pages/Decorations";
 import StoryReader from "@/pages/StoryReader";
 import BookReader from "@/pages/BookReader";
 import ModeSelect from "@/pages/ModeSelect";
-import Kids from "@/pages/Kids";
-import KidsListen from "@/pages/KidsListen";
-import KidsQuiz from "@/pages/KidsQuiz";
 import Shop from "@/pages/Shop";
 import RoomMenu from "@/pages/RoomMenu";
 import { loadProgress } from "@/lib/storage";
 import { audio } from "@/lib/audio";
 import { TimeProvider } from "@/lib/TimeContext";
 import { WindowToggle } from "@/components/WindowToggle";
+import { ServerNotices } from "@/components/ServerNotices";
 import { CozyRoom } from "@/components/CozyRoom";
 import { GAME_DESIGN, MENU_DESIGN, installAppScale, setDesignSize } from "@/lib/appScale";
 import { RotatePrompt, useLandscapeLock } from "@/components/RotatePrompt";
@@ -89,9 +87,6 @@ function Router() {
       <Route path="/book/:id">
         {(params) => <BookReader id={params.id} />}
       </Route>
-      <Route path="/kids" component={Kids} />
-      <Route path="/kids/listen" component={KidsListen} />
-      <Route path="/kids/quiz" component={KidsQuiz} />
       <Route component={NotFound} />
     </Switch>
   );
@@ -166,6 +161,7 @@ function App() {
             <Router />
           </WouterRouter>
           <Toaster />
+          <ServerNotices />
           <RotatePrompt />
         </TimeProvider>
       </TooltipProvider>

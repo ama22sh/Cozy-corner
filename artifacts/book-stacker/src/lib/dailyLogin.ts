@@ -7,6 +7,7 @@
  * coming back every day is what reaches the big rewards. Set RESET_ON_MISS to
  * false to keep progress through missed days instead.
  */
+import { serverNow } from "@/lib/serverConfig";
 import { useEffect, useState } from "react";
 import { addCoins } from "@/lib/economy";
 import { grantPowerUps, type PowerUpStock } from "@/lib/powerups";
@@ -99,11 +100,11 @@ function dateKey(d: Date): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
-function todayKey(now = new Date()): string {
+function todayKey(now = new Date(serverNow())): string {
   return dateKey(now);
 }
 
-function yesterdayKey(now = new Date()): string {
+function yesterdayKey(now = new Date(serverNow())): string {
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   return dateKey(d);
 }
@@ -134,7 +135,7 @@ function write(s: Stored) {
   window.dispatchEvent(new Event(EVENT));
 }
 
-export function getDailyLogin(now = new Date()): DailyLoginStatus {
+export function getDailyLogin(now = new Date(serverNow())): DailyLoginStatus {
   const s = read();
   const today = todayKey(now);
   if (s.lastClaimed === today) {
@@ -150,7 +151,7 @@ export function getDailyLogin(now = new Date()): DailyLoginStatus {
 }
 
 /** Claims today's gift. Returns the reward given, or null if already claimed. */
-export function claimDailyLogin(now = new Date()): { day: number; reward: DailyReward } | null {
+export function claimDailyLogin(now = new Date(serverNow())): { day: number; reward: DailyReward } | null {
   const status = getDailyLogin(now);
   if (!status.canClaim) return null;
   const day = status.today;

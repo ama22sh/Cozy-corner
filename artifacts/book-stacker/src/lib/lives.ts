@@ -7,6 +7,7 @@
  * began. Refills are computed lazily from the clock on every read, so they
  * keep accruing while the game is closed.
  */
+import { serverNow } from "@/lib/serverConfig";
 import { useEffect, useState } from "react";
 import { charge, type Currency, type Price } from "@/lib/wallet";
 
@@ -40,7 +41,7 @@ function read(): Stored {
   } catch {
     /* ignore */
   }
-  return { books: MAX_BOOKS, since: Date.now() };
+  return { books: MAX_BOOKS, since: serverNow() };
 }
 
 function write(s: Stored) {
@@ -53,7 +54,7 @@ function write(s: Stored) {
 }
 
 /** Applies any refills that have come due and returns the current state. */
-function settle(now = Date.now()): Stored {
+function settle(now = serverNow()): Stored {
   const s = read();
   if (s.books >= MAX_BOOKS) return { books: s.books, since: now };
   const earned = Math.floor((now - s.since) / REFILL_MS);
@@ -65,7 +66,7 @@ function settle(now = Date.now()): Stored {
   return next;
 }
 
-export function getLives(now = Date.now()): Lives {
+export function getLives(now = serverNow()): Lives {
   const s = settle(now);
   return {
     books: s.books,
@@ -75,7 +76,7 @@ export function getLives(now = Date.now()): Lives {
 
 /** Takes one book for a lost level. */
 export function loseBook(): Lives {
-  const now = Date.now();
+  const now = serverNow();
   const s = settle(now);
   if (s.books <= 0) return getLives(now);
   // Losing from full starts the refill countdown now.
@@ -85,7 +86,7 @@ export function loseBook(): Lives {
 
 /** Buys books with coins or notes. Returns false when short or already full. */
 export function buyBooks(kind: "one" | "full", currency: Currency = "coins"): boolean {
-  const now = Date.now();
+  const now = serverNow();
   const s = settle(now);
   if (s.books >= MAX_BOOKS) return false;
   if (!charge(BOOK_PRICES[kind], currency)) return false;

@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
+import { readFileSync } from "fs";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 
 const rawPort = process.env.PORT ?? "5173";
@@ -13,6 +14,9 @@ if (Number.isNaN(port) || port <= 0) {
 }
 
 const basePath = process.env.BASE_PATH ?? "/";
+
+/** The app version players see and the server compares (MIN_CLIENT_VERSION): mobile/app.json. */
+const APP_VERSION: string = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../mobile/app.json"), "utf8")).expo.version;
 
 /** The live API server (Railway). Set VITE_API_URL to build the app against another one. */
 const PRODUCTION_API = "https://api-production-b645a4cf.up.railway.app";
@@ -40,13 +44,16 @@ export default defineConfig(async ({ mode }) => {
   const app = mode === "app";
   return {
   base: app ? "./" : basePath,
-  define: app
-    ? {
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+    ...(app
+      ? {
         "import.meta.env.VITE_HASH_ROUTER": JSON.stringify("1"),
         // The packed game has no server of its own: cloud save talks to this one.
         "import.meta.env.VITE_API_URL": JSON.stringify(process.env.VITE_API_URL ?? PRODUCTION_API),
-      }
-    : {},
+        }
+      : {}),
+  },
   plugins: [
     react(),
     tailwindcss(),

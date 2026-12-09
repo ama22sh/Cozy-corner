@@ -9,6 +9,8 @@ export const playersTable = pgTable("players", {
   displayName: text("display_name"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  /** When the player confirmed they are 13 or older (asked when an account is created). */
+  ageConfirmedAt: timestamp("age_confirmed_at", { withTimezone: true }),
 });
 
 /**

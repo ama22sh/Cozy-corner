@@ -14,11 +14,12 @@ import { Router, type IRouter, type Request } from "express";
 import rateLimit from "express-rate-limit";
 import { eq } from "drizzle-orm";
 import { z } from "zod/v4";
-import { db, passwordLoginsTable, playersTable } from "@workspace/db";
+import { db, googleLoginsTable, passwordLoginsTable, playersTable } from "@workspace/db";
 import { issueToken, requirePlayer, revokeTokens } from "../lib/auth";
 import { burnPasswordCheck, hashPassword, needsRehash, verifyPassword } from "../lib/password";
 import { checkCode, issueCode, type CodePurpose } from "../lib/emailCodes";
 import { codeEmail, emailEnabled, sendMail } from "../lib/mailer";
+import { googleEnabled, verifyGoogleIdToken } from "../lib/google";
 
 const router: IRouter = Router();
 
@@ -39,6 +40,8 @@ const displayName = z
   .min(2, { message: "Names need at least 2 characters." })
   .max(24, { message: "Names can be at most 24 characters." })
   .regex(/^[\p{L}\p{N} _.'-]+$/u, { message: "Names can use letters, numbers, spaces and . _ ' -" });
+/** Accounts are for players 13 and older. */
+const ageConfirmed = z.literal(true, { message: "Please confirm you're 13 or older." });
 const code = z.string().trim().regex(/^\d{6}$/, { message: "Codes are 6 digits." });
 
 /** Parses the body or answers 400 with the first problem in plain words. */
@@ -68,6 +71,7 @@ const loginEmailLimit = limit(15, 10, tooMany, emailKey("login"), true);
 const codeSendIpLimit = limit(15, 5, tooMany);
 const forgotEmailLimit = limit(60, 3, tooMany, emailKey("forgot"));
 const codeCheckIpLimit = limit(15, 20, tooMany);
+const googleIpLimit = limit(15, 30, tooMany);
 
 /* ───────────── Helpers ───────────── */
 async function accountOf(playerId: string) {
@@ -78,18 +82,25 @@ async function accountOf(playerId: string) {
       createdAt: playersTable.createdAt,
       email: passwordLoginsTable.email,
       emailVerifiedAt: passwordLoginsTable.emailVerifiedAt,
+      googleSub: googleLoginsTable.googleSub,
+      googleEmail: googleLoginsTable.email,
     })
     .from(playersTable)
     .leftJoin(passwordLoginsTable, eq(passwordLoginsTable.playerId, playersTable.id))
+    .leftJoin(googleLoginsTable, eq(googleLoginsTable.playerId, playersTable.id))
     .where(eq(playersTable.id, playerId));
   if (!row) return null;
   return {
     playerId: row.playerId,
     displayName: row.displayName,
     createdAt: row.createdAt,
-    isGuest: row.email === null,
-    email: row.email,
-    emailVerified: row.emailVerifiedAt !== null,
+    isGuest: row.email === null && row.googleSub === null,
+    /** The password login's email, or else the Google account's. */
+    email: row.email ?? row.googleEmail,
+    /** Google addresses are confirmed by Google. */
+    emailVerified: row.email !== null ? row.emailVerifiedAt !== null : row.googleEmail !== null,
+    hasPassword: row.email !== null,
+    google: row.googleSub !== null ? { email: row.googleEmail } : null,
   };
 }
 
@@ -145,7 +156,7 @@ router.patch("/me", requirePlayer, async (req, res) => {
  * signed-in guest into an account (same player, so all progress stays).
  */
 router.post("/auth/register", registerIpLimit, requirePlayer, async (req, res) => {
-  const p = parse(z.object({ email, password, displayName: displayName.optional() }), req);
+  const p = parse(z.object({ email, password, displayName: displayName.optional(), ageConfirmed }), req);
   if (!p.ok) return void res.status(400).json({ error: p.error });
   const playerId = res.locals.playerId as string;
 
@@ -164,9 +175,10 @@ router.post("/auth/register", registerIpLimit, requirePlayer, async (req, res) =
     }
     throw e;
   }
-  if (p.data.displayName) {
-    await db.update(playersTable).set({ displayName: p.data.displayName }).where(eq(playersTable.id, playerId));
-  }
+  await db
+    .update(playersTable)
+    .set({ ageConfirmedAt: new Date(), ...(p.data.displayName ? { displayName: p.data.displayName } : {}) })
+    .where(eq(playersTable.id, playerId));
   const emailSent = emailEnabled() ? await sendCode(req, playerId, p.data.email, "verify") : false;
   res.status(201).json({ account: await accountOf(playerId), emailSent });
 });
@@ -195,6 +207,62 @@ router.post("/auth/login", loginIpLimit, loginEmailLimit, async (req, res) => {
   }
   const token = await issueToken(login.playerId);
   res.json({ playerId: login.playerId, token, account: await accountOf(login.playerId) });
+});
+
+/* ───────────── Sign in with Google ───────────── */
+
+/**
+ * POST /api/auth/google — { idToken, ageConfirmed? } from the Android app's
+ * Google sign-in.
+ *  - A Google account we know: signs in to its player (new token). The game
+ *    then decides which progress to keep, as with an email sign-in.
+ *  - A new Google account: attached to the signed-in player (guest or email
+ *    account), so all progress stays. Creating an account needs ageConfirmed.
+ * Answers { playerId, token (null when it stays the same player), account, created }.
+ */
+router.post("/auth/google", googleIpLimit, requirePlayer, async (req, res) => {
+  if (!googleEnabled()) return void res.status(503).json({ error: "Google sign-in isn't available yet." });
+  const p = parse(z.object({ idToken: z.string().min(10).max(8192), ageConfirmed: z.boolean().optional() }), req);
+  if (!p.ok) return void res.status(400).json({ error: p.error });
+  const who = await verifyGoogleIdToken(p.data.idToken);
+  if (!who) return void res.status(401).json({ error: "Google sign-in didn't work. Please try again." });
+  const caller = res.locals.playerId as string;
+
+  const [known] = await db.select().from(googleLoginsTable).where(eq(googleLoginsTable.googleSub, who.sub));
+  if (known) {
+    if (known.playerId === caller) {
+      return void res.json({ playerId: caller, token: null, account: await accountOf(caller), created: false });
+    }
+    const token = await issueToken(known.playerId);
+    return void res.json({ playerId: known.playerId, token, account: await accountOf(known.playerId), created: false });
+  }
+
+  // A new Google account: attach it to this player.
+  const current = await accountOf(caller);
+  if (!current) return void res.status(404).json({ error: "Player not found." });
+  if (current.google) {
+    return void res.status(409).json({ error: "This device is signed in with another Google account. Sign out first." });
+  }
+  if (current.isGuest && p.data.ageConfirmed !== true) {
+    return void res.status(400).json({ error: "Please confirm you're 13 or older.", needsAge: true });
+  }
+  try {
+    await db.insert(googleLoginsTable).values({ playerId: caller, googleSub: who.sub, email: who.email });
+  } catch (e) {
+    // The same Google account was attached a moment ago (two taps): sign in to it.
+    if (isUniqueViolation(e)) return void res.status(409).json({ error: "Please try again." });
+    throw e;
+  }
+  const name = who.name?.trim().slice(0, 24);
+  const goodName = name && name.length >= 2 && /^[\p{L}\p{N} _.'-]+$/u.test(name) ? name : null;
+  await db
+    .update(playersTable)
+    .set({
+      ...(current.isGuest ? { ageConfirmedAt: new Date() } : {}),
+      ...(!current.displayName && goodName ? { displayName: goodName } : {}),
+    })
+    .where(eq(playersTable.id, caller));
+  res.status(201).json({ playerId: caller, token: null, account: await accountOf(caller), created: true });
 });
 
 /* ───────────── Verify email ───────────── */

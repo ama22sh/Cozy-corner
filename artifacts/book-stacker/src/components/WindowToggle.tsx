@@ -1,11 +1,9 @@
 /**
  * Transparent fixed-position button overlaid on the painted window.
  * Rendered at the App level (z-40) so it sits above all page content.
- * Hidden on Kids routes which have their own opaque background.
  */
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { useLocation } from "wouter";
 import { useTime } from "@/lib/TimeContext";
 import { audio } from "@/lib/audio";
 import { Sun, Moon } from "lucide-react";
@@ -13,7 +11,6 @@ import { GLASS_INSET, SCENE_BOX, WINDOW_RECT } from "@/components/CozyRoom";
 
 export function WindowToggle() {
   const { isNight, toggle } = useTime();
-  const [location] = useLocation();
   const cooldown = useRef(false);
   const [tooltip, setTooltip] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -27,9 +24,6 @@ export function WindowToggle() {
       clearTimeout(t2);
     };
   }, []);
-
-  // All hooks called — now safe to conditionally return
-  if (location.startsWith("/kids")) return null;
 
   const handleClick = () => {
     if (cooldown.current) return;

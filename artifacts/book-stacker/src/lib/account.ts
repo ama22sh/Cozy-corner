@@ -24,6 +24,7 @@ import {
   type CloudSave,
   type Snapshot,
 } from "@/lib/cloud";
+import { nativeGoogleSignOut } from "@/lib/native";
 
 export type Account = {
   playerId: string;
@@ -31,6 +32,10 @@ export type Account = {
   isGuest: boolean;
   email: string | null;
   emailVerified: boolean;
+  /** Has an email + password login. */
+  hasPassword: boolean;
+  /** Signed in with Google (the Google address, if it shared one). */
+  google: { email: string | null } | null;
 };
 
 export class AccountError extends Error {}
@@ -58,7 +63,7 @@ function remember(a: Account | null) {
   const s = readState();
   if (!s) return;
   const account: AccountInfo | null =
-    a && !a.isGuest && a.email ? { email: a.email, displayName: a.displayName, emailVerified: a.emailVerified } : null;
+    a && !a.isGuest ? { email: a.email, displayName: a.displayName, emailVerified: a.emailVerified } : null;
   writeState({ ...s, account });
 }
 
@@ -77,11 +82,12 @@ export async function fetchAccount(): Promise<Account> {
   return r.body;
 }
 
-export async function createAccount(email: string, password: string, displayName: string) {
+export async function createAccount(email: string, password: string, displayName: string, ageConfirmed: boolean) {
   await ensurePlayer();
   const r = await send<{ account: Account; emailSent: boolean }>("/auth/register", "POST", {
     email,
     password,
+    ageConfirmed,
     ...(displayName.trim() ? { displayName } : {}),
   });
   if (r.status !== 201) fail(r, "Couldn't create your account.");
@@ -166,8 +172,44 @@ export type SaveChoice = {
 export async function signIn(email: string, password: string): Promise<SaveChoice | null> {
   const r = await send<{ playerId: string; token: string; account: Account }>("/auth/login", "POST", { email, password }, undefined);
   if (r.status !== 200) fail(r, "Couldn't sign you in.");
-  const { token, playerId, account } = r.body;
+  return switchPlayer(r.body.token, r.body.playerId, r.body.account);
+}
 
+export type GoogleResult =
+  | { kind: "done" }
+  | { kind: "choose"; choice: SaveChoice }
+  | { kind: "needs-age" };
+
+/**
+ * Sign in with Google, with the ID token from the Android app. A Google
+ * account new to us becomes this player's account (progress stays); a known
+ * one switches this device to it, like an email sign-in.
+ */
+export async function signInWithGoogle(idToken: string, ageConfirmed = false): Promise<GoogleResult> {
+  await ensurePlayer();
+  const r = await send<{ playerId: string; token: string | null; account: Account; needsAge?: boolean }>(
+    "/auth/google",
+    "POST",
+    { idToken, ...(ageConfirmed ? { ageConfirmed } : {}) },
+  );
+  if (r.status === 400 && r.body.needsAge) return { kind: "needs-age" };
+  if (r.status !== 200 && r.status !== 201) fail(r, "Couldn't sign you in with Google.");
+  if (!r.body.token) {
+    // Same player: this device is now (or already was) that account.
+    remember(r.body.account);
+    clearSignedOutNotice();
+    void syncNow();
+    return { kind: "done" };
+  }
+  const choice = await switchPlayer(r.body.token, r.body.playerId, r.body.account);
+  return choice ? { kind: "choose", choice } : { kind: "done" };
+}
+
+/**
+ * Moves this device to another player (after a sign-in): takes the
+ * account's progress, keeps the device's, or returns a SaveChoice.
+ */
+async function switchPlayer(token: string, playerId: string, account: Account): Promise<SaveChoice | null> {
   await pauseSync();
   try {
     const cr = await send<CloudSave>("/save", "GET", undefined, token);
@@ -175,7 +217,7 @@ export async function signIn(email: string, password: string): Promise<SaveChoic
     const cloud = cr.body;
     const local = snapshot();
     const previous = readState();
-    const accountInfo: AccountInfo = { email: account.email!, displayName: account.displayName, emailVerified: account.emailVerified };
+    const accountInfo: AccountInfo = { email: account.email, displayName: account.displayName, emailVerified: account.emailVerified };
 
     /** Switches this device to the account; the old guest sign-in is dropped. */
     const switchTo = (version: number, lastSynced: string | null) => {
@@ -246,6 +288,7 @@ export async function signOut() {
     await pauseSync();
     await send("/auth/logout", "POST", {}).catch(() => {});
   }
+  nativeGoogleSignOut();
   startFresh();
 }
 
@@ -256,5 +299,6 @@ export async function deleteAccount() {
     resumeSync();
     fail(r, "Couldn't delete your account.");
   }
+  nativeGoogleSignOut();
   startFresh();
 }

@@ -40,3 +40,17 @@ export const emailCodesTable = pgTable(
   },
   (t) => [index("email_codes_player_purpose_idx").on(t.playerId, t.purpose)],
 );
+
+/**
+ * Sign in with Google: one Google account per player. `googleSub` is Google's
+ * permanent id for the person (the token's "sub"); the email is kept only to
+ * show it in the game, since people can change it at Google.
+ */
+export const googleLoginsTable = pgTable("google_logins", {
+  playerId: uuid("player_id")
+    .primaryKey()
+    .references(() => playersTable.id, { onDelete: "cascade" }),
+  googleSub: text("google_sub").notNull().unique(),
+  email: text("email"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

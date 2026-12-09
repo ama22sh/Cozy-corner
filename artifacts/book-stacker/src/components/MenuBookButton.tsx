@@ -97,8 +97,6 @@ export const BOOK_LOOKS = {
   library: { leather: ["#8a5a33", "#46280f"], motif: scatteredBooks(43), motifSize: BOOKS_SIZE },
   /** Decorations: plum velvet cushion. */
   decorations: { leather: ["#8a5a8a", "#4a2a4f"], motif: scatteredBooks(64), motifSize: BOOKS_SIZE },
-  /** Kids Corner: red armchair. */
-  kids: { leather: ["#c8573f", "#7e2a1c"], motif: scatteredBooks(58), motifSize: BOOKS_SIZE, ink: "#fff3e0" },
   /** Shop: green rug. */
   shop: { leather: ["#3f6b5a", "#1f3d33"], motif: scatteredBooks(71), motifSize: BOOKS_SIZE },
 } satisfies Record<string, BookLook>;

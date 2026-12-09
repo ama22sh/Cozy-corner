@@ -17,12 +17,23 @@ import {
   resetPassword,
   sendVerifyCode,
   signIn,
+  signInWithGoogle,
   signOut,
   verifyEmail,
   type Account as AccountT,
   type ProgressSummary,
   type SaveChoice,
 } from "@/lib/account";
+import { GoogleCancelled, nativeGoogleAvailable, nativeGoogleSignIn } from "@/lib/native";
+
+/** In the Android app; in development a stand-in token tries the same flow in the browser. */
+const GOOGLE_HERE = nativeGoogleAvailable() || import.meta.env.DEV;
+async function googleToken(): Promise<string> {
+  if (nativeGoogleAvailable()) return nativeGoogleSignIn();
+  const id = window.prompt("Development only: a made-up Google account id", "tester1");
+  if (!id) throw new GoogleCancelled();
+  return `dev-google:${id}`;
+}
 
 type View =
   | { name: "loading" }
@@ -36,6 +47,7 @@ type View =
   | { name: "password" }
   | { name: "rename" }
   | { name: "choose"; choice: SaveChoice }
+  | { name: "google-age"; idToken: string }
   | { name: "confirm-signout" }
   | { name: "confirm-delete" };
 
@@ -63,6 +75,39 @@ export default function Account() {
     setNotice(note);
     setView(v);
   };
+
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  /** Runs Google sign-in; idToken is passed again after the age question. */
+  const google = async (idToken?: string, ageConfirmed = false) => {
+    setGoogleBusy(true);
+    setGoogleError(null);
+    try {
+      const token = idToken ?? (await googleToken());
+      const r = await signInWithGoogle(token, ageConfirmed);
+      if (r.kind === "needs-age") go({ name: "google-age", idToken: token });
+      else if (r.kind === "choose") go({ name: "choose", choice: r.choice });
+      else load();
+    } catch (e) {
+      if (!(e instanceof GoogleCancelled)) setGoogleError(e instanceof Error ? e.message : message(e));
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+  const googleButton = (label: string) =>
+    GOOGLE_HERE && (
+      <>
+        <Button variant="outline" className="w-full bg-white text-neutral-800 hover:bg-neutral-100" disabled={googleBusy} onClick={() => void google()} data-testid="button-google">
+          <GoogleG />
+          {googleBusy ? "Please wait…" : label}
+        </Button>
+        {googleError && (
+          <p className="text-sm text-destructive" role="alert" data-testid="google-error">
+            {googleError}
+          </p>
+        )}
+      </>
+    );
 
   return (
     <div className="ocean-page min-h-screen">
@@ -107,8 +152,9 @@ export default function Account() {
               lose or change your phone, and to play on other devices.
             </p>
             <div className="space-y-2">
+              {googleButton("Continue with Google")}
               <Button className="w-full" onClick={() => go({ name: "register" })} data-testid="button-register">
-                Create account
+                Create account with email
               </Button>
               <Button variant="outline" className="w-full" onClick={() => go({ name: "signin" })} data-testid="button-signin">
                 I already have an account
@@ -133,6 +179,11 @@ export default function Account() {
                   <span className="text-xs text-amber-400">Not confirmed</span>
                 )}
               </div>
+              {account.google && (
+                <p className="flex items-center gap-2 text-muted-foreground" data-testid="google-linked">
+                  <GoogleG /> Signed in with Google
+                </p>
+              )}
             </dl>
             <div className="space-y-2">
               {!account.emailVerified && (
@@ -143,9 +194,12 @@ export default function Account() {
               <Button variant="outline" className="w-full" onClick={() => go({ name: "rename" })} data-testid="button-rename">
                 <Pencil className="w-4 h-4 mr-2" /> Change name
               </Button>
-              <Button variant="outline" className="w-full" onClick={() => go({ name: "password" })} data-testid="button-password">
-                <KeyRound className="w-4 h-4 mr-2" /> Change password
-              </Button>
+              {account.hasPassword && (
+                <Button variant="outline" className="w-full" onClick={() => go({ name: "password" })} data-testid="button-password">
+                  <KeyRound className="w-4 h-4 mr-2" /> Change password
+                </Button>
+              )}
+              {!account.google && googleButton("Add Google sign-in")}
               <Button variant="outline" className="w-full" onClick={() => go({ name: "confirm-signout" })} data-testid="button-signout">
                 <LogOut className="w-4 h-4 mr-2" /> Sign out
               </Button>
@@ -223,6 +277,15 @@ export default function Account() {
               setAccount(a);
               go({ name: "home" });
             }}
+          />
+        )}
+
+        {view.name === "google-age" && (
+          <AgeForm
+            busy={googleBusy}
+            error={googleError}
+            onCancel={() => go({ name: "home" })}
+            onConfirm={() => void google(view.idToken, true)}
           />
         )}
 
@@ -362,6 +425,7 @@ function RegisterForm({ onCancel, onDone }: { onCancel: () => void; onDone: (a: 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [age, setAge] = useState(false);
   const { busy, error, submit } = useSubmit();
   return (
     <FormCard
@@ -372,14 +436,56 @@ function RegisterForm({ onCancel, onDone }: { onCancel: () => void; onDone: (a: 
       submitLabel="Create account"
       onCancel={onCancel}
       onSubmit={submit(async () => {
-        const r = await createAccount(email, password, name);
+        const r = await createAccount(email, password, name, age);
         onDone(r.account, r.emailSent);
       })}
     >
       <Field id="name" label="Name (optional)" value={name} onChange={setName} autoComplete="nickname" maxLength={24} />
       <Field id="email" label="Email" type="email" inputMode="email" value={email} onChange={setEmail} autoComplete="email" />
       <Field id="password" label="Password" type="password" value={password} onChange={setPassword} autoComplete="new-password" hint="At least 8 characters." />
+      <AgeCheck checked={age} onChange={setAge} />
     </FormCard>
+  );
+}
+
+/** Accounts are for players 13 and older. */
+function AgeCheck({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex items-center gap-2 text-sm" data-testid="age-check">
+      <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      I'm 13 or older
+    </label>
+  );
+}
+
+function AgeForm(props: { busy: boolean; error: string | null; onCancel: () => void; onConfirm: () => void }) {
+  const [age, setAge] = useState(false);
+  return (
+    <Card title="One more thing">
+      <p className="text-sm text-muted-foreground mb-4">Cozy Corner accounts are for players 13 and older.</p>
+      <AgeCheck checked={age} onChange={setAge} />
+      {props.error && <p className="mt-3 text-sm text-destructive">{props.error}</p>}
+      <div className="mt-4 flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={props.onCancel} disabled={props.busy}>
+          Cancel
+        </Button>
+        <Button className="flex-1" disabled={!age || props.busy} onClick={props.onConfirm} data-testid="button-age-continue">
+          {props.busy ? "Please wait…" : "Continue"}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+/** Google's "G" mark, for Google sign-in buttons. */
+function GoogleG() {
+  return (
+    <svg viewBox="0 0 48 48" className="mr-2 h-4 w-4 shrink-0" aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
   );
 }
 

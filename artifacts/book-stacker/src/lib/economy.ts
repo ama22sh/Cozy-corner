@@ -5,6 +5,8 @@
  */
 const KEY = "book-stacker-economy-v1";
 
+import { serverNow } from "@/lib/serverConfig";
+
 export type Economy = {
   coins: number;
   /** Notes: the rare, premium currency (about 100 coins each). */
@@ -132,7 +134,7 @@ export function claimDaily(
   // streak: continued if the previous claim was yesterday by string compare
   // (we just check that it is exactly 1 day before today).
   const yesterday = (() => {
-    const d = new Date();
+    const d = new Date(serverNow());
     d.setDate(d.getDate() - 1);
     return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
   })();

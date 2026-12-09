@@ -1,5 +1,5 @@
 import { type ComponentType, type Ref, useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, BackHandler, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import Constants from "expo-constants";
 import * as ScreenOrientation from "expo-screen-orientation";
@@ -12,7 +12,7 @@ import type {
 } from "react-native-webview/lib/WebViewTypes";
 
 /** The commands we use on the native WebView. */
-type WebViewHandle = { goBack(): void };
+type WebViewHandle = { goBack(): void; injectJavaScript(script: string): void };
 /**
  * The package's top-level type is a plain component without `ref` and with
  * either-platform props; the real component takes both (each platform ignores
@@ -49,6 +49,56 @@ function gameUrl(): string {
   return `http://${host || "localhost"}:${GAME_PORT}/`;
 }
 
+/* ───────────── Sign in with Google (native) ─────────────
+ * The game asks for it with postMessage({ type: "google-signin", id }); we open
+ * Google's account picker and answer with the ID token, which the game sends
+ * to our server (artifacts/api-server/src/lib/google.ts checks it).
+ * Needs a real build (not Expo Go) and extra.googleWebClientId in app.json:
+ * the Web OAuth client's id. Without either, the game hides the button.
+ */
+type GoogleModule = typeof import("@react-native-google-signin/google-signin");
+const GOOGLE: GoogleModule | null = (() => {
+  try {
+    // Fails in Expo Go, which doesn't include this native module.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require("@react-native-google-signin/google-signin") as GoogleModule;
+  } catch {
+    return null;
+  }
+})();
+const WEB_CLIENT_ID = (Constants.expoConfig?.extra?.googleWebClientId as string | undefined) ?? "";
+const GOOGLE_READY = !!GOOGLE && WEB_CLIENT_ID.endsWith(".apps.googleusercontent.com");
+let googleConfigured = false;
+
+type GoogleAnswer = { id: string; idToken?: string; cancelled?: boolean; error?: string };
+
+async function googleSignIn(id: string): Promise<GoogleAnswer> {
+  if (!GOOGLE || !GOOGLE_READY) return { id, error: "Google sign-in isn't available in this version." };
+  const { GoogleSignin, isErrorWithCode, isSuccessResponse, statusCodes } = GOOGLE;
+  try {
+    if (!googleConfigured) {
+      GoogleSignin.configure({ webClientId: WEB_CLIENT_ID });
+      googleConfigured = true;
+    }
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    const r = await GoogleSignin.signIn();
+    if (!isSuccessResponse(r)) return { id, cancelled: true };
+    if (!r.data.idToken) return { id, error: "Google didn't send a sign-in token. Please try again." };
+    return { id, idToken: r.data.idToken };
+  } catch (e) {
+    const code = isErrorWithCode(e) ? String(e.code) : "";
+    if (__DEV__) console.warn("[google]", code, e);
+    if (code === statusCodes.IN_PROGRESS) return { id, error: "Google sign-in is already open." };
+    if (code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) return { id, error: "This phone needs Google Play services for Google sign-in." };
+    // DEVELOPER_ERROR: this build's signing key (SHA-1) isn't registered in Google Cloud.
+    if (code === "DEVELOPER_ERROR" || code === "10") return { id, error: "Google sign-in isn't set up for this version of the app yet." };
+    return { id, error: "Google sign-in didn't work. Please try again." };
+  }
+}
+
+/** Store links the game may open (update prompts). Anything else is ignored. */
+const OPENABLE = /^(https:\/\/play\.google\.com\/|market:\/\/)/;
+
 const BG = "#1c120c";
 const INK = "#f5e6c8";
 
@@ -76,6 +126,36 @@ export default function App() {
     });
     return () => sub.remove();
   }, []);
+
+  /** Requests from the game; only from our own game page. */
+  const onMessage = useCallback(
+    (e: { nativeEvent: { data: string; url: string } }) => {
+      const { data, url: from } = e.nativeEvent;
+      let msg: { type?: string; id?: string; url?: string } | null = null;
+      try {
+        msg = JSON.parse(data);
+      } catch {
+        // Testing aid: the game posts a short performance summary every few
+        // seconds; print it so it shows up in the `expo start` terminal.
+        if (__DEV__) console.log("[game]", data);
+        return;
+      }
+      if (!msg || typeof msg.type !== "string") return;
+      if (!from.startsWith(url.replace(/index\.html$/, "").replace(/#.*$/, ""))) return;
+      const answer = (detail: unknown) =>
+        web.current?.injectJavaScript(
+          `window.dispatchEvent(new CustomEvent("cozy-native",{detail:${JSON.stringify(detail)}}));true;`,
+        );
+      if (msg.type === "google-signin" && typeof msg.id === "string") {
+        void googleSignIn(msg.id).then(answer);
+      } else if (msg.type === "google-signout") {
+        if (GOOGLE && googleConfigured) void GOOGLE.GoogleSignin.signOut().catch(() => {});
+      } else if (msg.type === "open-url" && typeof msg.url === "string" && OPENABLE.test(msg.url)) {
+        void Linking.openURL(msg.url).catch(() => {});
+      }
+    },
+    [url],
+  );
 
   const onNav = useCallback((nav: WebViewNavigation) => {
     canGoBack.current = nav.canGoBack;
@@ -134,11 +214,9 @@ export default function App() {
           setSupportMultipleWindows={false}
           webviewDebuggingEnabled={__DEV__}
           onNavigationStateChange={onNav}
-          // Testing aid: the game posts a short performance summary every few
-          // seconds; print it so it shows up in the `expo start` terminal.
-          onMessage={(e) => {
-            if (__DEV__) console.log("[game]", e.nativeEvent.data);
-          }}
+          // Tells the game what this app can do before its code runs.
+          injectedJavaScriptBeforeContentLoaded={`window.__cozyNative=${JSON.stringify({ google: GOOGLE_READY })};true;`}
+          onMessage={onMessage}
           onLoadEnd={() => setLoading(false)}
           onError={(e) => setFailed(e.nativeEvent.description || "Network error")}
           onHttpError={(e) => setFailed(`HTTP ${e.nativeEvent.statusCode}`)}

@@ -10,6 +10,7 @@
 // Gutenberg and caches them).
 //
 // Run: npm run sync-game
+import { Buffer } from "node:buffer";
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
