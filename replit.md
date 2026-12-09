@@ -53,3 +53,15 @@ Cozy library-themed 2D drag-and-drop puzzle game. Frontend-only (React + Vite, w
 - `StoryReader` shows a 3D-perspective hardcover with a parchment two-page spread, animated page-flip rotateY, drop-cap first letter, page numbers, click zones for paging on mobile, keyboard arrows, and a coin reward on first finish per story.
 - `Kids` is a separate, brighter section with pastel `kids-bg`, large rounded cards, friendly typography. `KidsListen` uses the browser's `window.speechSynthesis` to narrate stories with live word highlighting; `KidsQuiz` is a 5-question fill-in-the-blank round with cheerful/correct hint sounds and a results screen awarding 1 coin per correct.
 - New audio in `audio.ts`: `bookOpen` (filtered noise sweep + warm sine), `pageFlip` (high-passed noise rustle), `correct` (rising triangle arpeggio), `wrong` (gentle descending sine), plus the existing button `click` global hook.
+
+## Backend: guests + cloud save (Phase 1)
+- **Tables** (`lib/db/src/schema/players.ts`): `players`, `auth_tokens` (SHA-256 hashes only), `saves` (one JSON save per player with a `version`).
+- **Schema changes**: edit the schema, `pnpm --filter @workspace/db run generate` (writes SQL to `lib/db/migrations/`, commit it), then `run migrate`. Never `push` against production.
+- **Local database**: `pnpm --filter @workspace/db run dev-db` starts an embedded Postgres (PGlite) on port 5433; `artifacts/api-server/dev-local.mjs` uses it by default.
+- **API** (`artifacts/api-server/src/routes/player.ts`, `config.ts`):
+  - `POST /api/auth/guest` → `{ playerId, token }` (20 per IP per hour)
+  - `POST /api/auth/logout`, `GET /api/me`, `DELETE /api/me` (deletes the player and their save)
+  - `GET /api/save`, `PUT /api/save { data, baseVersion }` → 409 with the cloud copy if another device saved first
+  - `GET /api/config` → min/latest app version, maintenance message, server time (from env vars `MIN_CLIENT_VERSION`, `LATEST_CLIENT_VERSION`, `MAINTENANCE_MESSAGE`)
+- **Security**: tokens in the `Authorization` header (no cookies), helmet headers, 600 requests / 15 min per IP, 16 KB body limit (900 KB for saves, read only after sign-in), allow-list of save keys, errors never expose internals. Set `TRUST_PROXY` to the number of proxies in front (Cloudflare + Railway = 2).
+- **Game side** (`artifacts/book-stacker/src/lib/cloud.ts`): signs in as a guest silently, uploads changed save keys every 30 s and when hidden; a fresh device takes the cloud copy if it has more progress. Settings → Cloud save shows status and the player ID. The packed Android game needs `VITE_API_URL` at build time; without it cloud save is off there.

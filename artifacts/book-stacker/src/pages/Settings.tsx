@@ -1,6 +1,7 @@
 import { Link } from "wouter";
 import { useState } from "react";
-import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, ArrowUpDown, Palette, Check, Lock, Wrench, LayoutList } from "lucide-react";
+import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, ArrowUpDown, Palette, Check, Lock, Wrench, LayoutList, Cloud, CloudOff, RefreshCw } from "lucide-react";
+import { syncNow, useCloudStatus } from "@/lib/cloud";
 import { SKINS, applySkin, skinAvailable, usePageSkin, type Skin } from "@/lib/skin";
 import { FEATURE_LEVEL, resetClaimedRewards, setDevUnlockAll, SHOW_TEST_TOOLS, useUnlocks } from "@/lib/unlocks";
 
@@ -387,9 +388,41 @@ export default function Settings() {
           )}
         </section>
 
+        <CloudSection />
       </div>
     </div>
     </div>
+  );
+}
+
+/** Cloud save status, and the player ID to quote when asking for help. */
+function CloudSection() {
+  const cloud = useCloudStatus();
+  if (!cloud.enabled) return null;
+  const when = cloud.lastSyncedAt ? new Date(cloud.lastSyncedAt).toLocaleString() : null;
+  return (
+    <section className="bg-card border border-border rounded-md p-5" data-testid="cloud-section">
+      <h2 className="font-serif text-lg mb-4 text-primary flex items-center gap-2">
+        {cloud.error ? <CloudOff className="w-5 h-5" /> : <Cloud className="w-5 h-5" />}
+        Cloud save
+      </h2>
+      <p className="text-sm" data-testid="cloud-state">
+        {cloud.error
+          ? "Can't reach the cloud right now. Your progress is safe on this device and will back up when you're online."
+          : when
+            ? `Backed up ${when}.`
+            : "Backing up your progress…"}
+      </p>
+      <Button variant="outline" className="w-full mt-3" onClick={() => void syncNow()} data-testid="button-cloud-sync">
+        <RefreshCw className="w-4 h-4 mr-2" />
+        Back up now
+      </Button>
+      {cloud.playerId && (
+        <p className="mt-3 text-xs text-muted-foreground break-all select-all" data-testid="cloud-player-id">
+          Player ID: {cloud.playerId}
+        </p>
+      )}
+    </section>
   );
 }
 

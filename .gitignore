@@ -62,3 +62,6 @@ mobile/game-web/
 # Android build outputs
 *.apk
 *.aab
+
+# Local development database (PGlite)
+lib/db/.pglite/
