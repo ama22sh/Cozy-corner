@@ -1,6 +1,7 @@
 import { Link } from "wouter";
 import { useState } from "react";
-import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, ArrowUpDown, Palette, Check, Lock, Wrench, LayoutList, Cloud, CloudOff, RefreshCw, UserRound } from "lucide-react";
+import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, ArrowUpDown, Palette, Check, Lock, Wrench, LayoutList, Cloud, CloudOff, RefreshCw, UserRound, ShieldCheck } from "lucide-react";
+import { adPrivacyAvailable, openAdPrivacyOptions } from "@/lib/ads";
 import { syncNow, useCloudStatus } from "@/lib/cloud";
 import { SKINS, applySkin, skinAvailable, usePageSkin, type Skin } from "@/lib/skin";
 import { FEATURE_LEVEL, resetClaimedRewards, setDevUnlockAll, SHOW_TEST_TOOLS, useUnlocks } from "@/lib/unlocks";
@@ -389,9 +390,38 @@ export default function Settings() {
         </section>
 
         <CloudSection />
+        <AdPrivacySection />
       </div>
     </div>
     </div>
+  );
+}
+
+/** Google's ad consent form, to change the choice made at first launch (Android app only). */
+function AdPrivacySection() {
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!adPrivacyAvailable()) return null;
+  const open = async () => {
+    setBusy(true);
+    setNote(null);
+    const r = await openAdPrivacyOptions();
+    setBusy(false);
+    if (r === "not-needed") setNote("There are no ad privacy choices to make in your region.");
+    else if (r === "unavailable") setNote("The ad privacy choices couldn't open. Please check your connection and try again.");
+  };
+  return (
+    <section className="bg-card border border-border rounded-md p-5" data-testid="ad-privacy-section">
+      <h2 className="font-serif text-lg mb-2 text-primary flex items-center gap-2">
+        <ShieldCheck className="w-5 h-5" />
+        Ads &amp; privacy
+      </h2>
+      <p className="text-sm text-muted-foreground mb-3">Change how ads may use your data.</p>
+      <Button variant="outline" className="w-full" disabled={busy} onClick={() => void open()} data-testid="button-ad-privacy">
+        Ad privacy choices
+      </Button>
+      {note && <p className="mt-2 text-sm text-muted-foreground" data-testid="ad-privacy-note">{note}</p>}
+    </section>
   );
 }
 

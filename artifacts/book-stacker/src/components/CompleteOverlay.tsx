@@ -1,4 +1,9 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
+import { RewardAdButton } from "@/components/RewardAdButton";
+import { maybeShowInterstitial } from "@/lib/ads";
+import { addCoins } from "@/lib/economy";
+import { MAX_BOOKS, grantBook } from "@/lib/lives";
 import { Star, ArrowRight, RefreshCw, List, Coins, Gift } from "lucide-react";
 import { LostBook } from "@/components/BooksMeter";
 import { Link } from "wouter";
@@ -36,6 +41,11 @@ export function CompleteOverlay({
   rewards,
 }: Props) {
   const won = status === "won";
+  // Coins doubled by a rewarded ad (once per win).
+  const [doubled, setDoubled] = useState(false);
+  const [lifeBack, setLifeBack] = useState(false);
+  // Leaving a finished level is when a full-screen ad may show (lib/ads.ts paces them).
+  const leave = () => maybeShowInterstitial();
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -60,6 +70,17 @@ export function CompleteOverlay({
 
         {!won && booksLeft !== undefined && (
           <LostBook booksLeft={booksLeft} />
+        )}
+        {!won && booksLeft !== undefined && booksLeft < MAX_BOOKS && !lifeBack && (
+          <RewardAdButton
+            label="Watch an ad · get your Life back"
+            onReward={() => setLifeBack(grantBook())}
+            testId="button-ad-life-back"
+            className="mb-4"
+          />
+        )}
+        {lifeBack && (
+          <p className="mb-4 font-serif text-emerald-300" data-testid="life-back">+1 Life. Thanks for watching!</p>
         )}
 
         {won && (
@@ -92,11 +113,22 @@ export function CompleteOverlay({
               >
                 <Coins className="w-5 h-5" />
                 {coinsEarned > 0 ? (
-                  <span className="text-lg">+{coinsEarned} coins</span>
+                  <span className="text-lg">+{doubled ? coinsEarned * 2 : coinsEarned} coins{doubled ? " (doubled!)" : ""}</span>
                 ) : (
                   <span className="text-sm text-muted-foreground italic">Beat your best stars to earn more coins</span>
                 )}
               </motion.div>
+            )}
+            {coinsEarned !== undefined && coinsEarned > 0 && !doubled && (
+              <RewardAdButton
+                label={`Watch an ad · double your coins (+${coinsEarned})`}
+                onReward={() => {
+                  addCoins(coinsEarned);
+                  setDoubled(true);
+                }}
+                testId="button-ad-double"
+                className="mb-5"
+              />
             )}
             {rewards && rewards.length > 0 && (
               <motion.div
@@ -136,21 +168,24 @@ export function CompleteOverlay({
         <div className="flex flex-col sm:flex-row gap-2">
           <Button
             variant="outline"
-            onClick={onRestart}
+            onClick={() => {
+              leave();
+              onRestart();
+            }}
             className="flex-1"
             data-testid="button-overlay-restart"
           >
             <RefreshCw className="w-4 h-4 mr-2" />
             Try Again
           </Button>
-          <Link href="/levels" className="flex-1">
+          <Link href="/levels" className="flex-1" onClick={leave}>
             <Button variant="outline" className="w-full" data-testid="button-overlay-levels">
               <List className="w-4 h-4 mr-2" />
               Levels
             </Button>
           </Link>
           {won && hasNext && nextHref && (
-            <Link href={nextHref} className="flex-1">
+            <Link href={nextHref} className="flex-1" onClick={leave}>
               <Button className="w-full" data-testid="button-overlay-next">
                 Next
                 <ArrowRight className="w-4 h-4 ml-2" />

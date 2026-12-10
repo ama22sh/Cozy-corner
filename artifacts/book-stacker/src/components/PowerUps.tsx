@@ -5,7 +5,7 @@
  * so the buttons stay in that gap on any screen.
  */
 import { useEffect, useState } from "react";
-import { Hammer, Lightbulb, Move } from "lucide-react";
+import { Clapperboard, Hammer, Lightbulb, Move } from "lucide-react";
 import { viewHeight, viewWidth } from "@/lib/viewport";
 import { isOcean, PORCELAIN, tint } from "@/lib/skin";
 
@@ -22,6 +22,8 @@ type Props = {
   noBlocks?: boolean;
   onHint: () => void;
   onTool: (tool: Tool) => void;
+  /** Shown as a small "Watch ad" button under the three (free power-up). */
+  onAd?: () => void;
 };
 
 /** Scale used by the background props (see GameBackground: p = 1.35u). */
@@ -36,7 +38,7 @@ function useP() {
   return p;
 }
 
-export function PowerUps({ charges, tool, disabled, thinking, noBlocks, onHint, onTool }: Props) {
+export function PowerUps({ charges, tool, disabled, thinking, noBlocks, onHint, onTool, onAd }: Props) {
   const p = useP();
   // Sign: 11.73p from the top, (20 + 6) × 0.65p tall, 17 × 0.65p wide, 2.12p from the left.
   const signBottom = (11.73 + 26 * 0.65) * p;
@@ -134,6 +136,34 @@ export function PowerUps({ charges, tool, disabled, thinking, noBlocks, onHint, 
           </button>
         );
       })}
+      {onAd && (
+        <button
+          type="button"
+          title="Watch an ad for a free power-up"
+          aria-label="Watch an ad for a free power-up"
+          data-testid="power-ad"
+          disabled={disabled}
+          onClick={(e) => {
+            e.stopPropagation();
+            onAd();
+          }}
+          className={`shrink-0 rounded-full flex items-center justify-center gap-1 font-sans font-bold transition-all duration-200 ${
+            disabled ? "opacity-45 cursor-not-allowed" : "hover:scale-105 active:scale-95 cursor-pointer"
+          }`}
+          style={{
+            width: size + 8,
+            height: Math.round(size * 0.42),
+            fontSize: Math.round(size * 0.17),
+            color: ocean ? PORCELAIN.ink : "hsl(25 60% 12%)",
+            background: ocean ? PORCELAIN.face : "linear-gradient(180deg, hsl(45 95% 70%), hsl(34 80% 48%))",
+            border: ocean ? `2px solid ${PORCELAIN.rim}` : "2px solid hsl(30 60% 30%)",
+            boxShadow: tint("0 3px 8px rgba(0,0,0,.55), inset 0 1px 0 hsl(48 95% 85% / .7)"),
+          }}
+        >
+          <Clapperboard style={{ width: size * 0.22, height: size * 0.22 }} strokeWidth={2.4} />
+          Watch ad
+        </button>
+      )}
     </div>
   );
 }

@@ -30,7 +30,7 @@ import { loadSavedGame } from "@/lib/savedGame";
 import { levels } from "@/game/levels";
 import { FEATURE_LEVEL, useUnlocks } from "@/lib/unlocks";
 import { audio } from "@/lib/audio";
-import { GameLogo } from "@/components/GameLogo";
+import { adBookStandIn, adsAvailable, useAdBookSlot } from "@/lib/ads";
 
 /** The painting: public/menu_room_day.png (the first version is kept as menu_room_day_v1.png). */
 const IMAGE = "menu_room_day.png";
@@ -183,6 +183,9 @@ function roundedPath(pts: [number, number][], r = 9): string {
 }
 
 const PATHS = Object.fromEntries(ZONES.map((z) => [z.id, roundedPath(z.points)])) as Record<ZoneId, string>;
+/** Middle of the window, where the game's name sits (painting px). */
+const TITLE_X = 397;
+
 /** The glowing borders (whole outlines, where they differ from the touch areas). */
 const OUTLINES = Object.fromEntries(ZONES.map((z) => [z.id, roundedPath(z.outline ?? z.points)])) as Record<ZoneId, string>;
 /** Mask for a zone whose border passes behind something, or undefined. */
@@ -190,6 +193,48 @@ const maskFor = (z: Zone) => (z.behind ? `url(#behind-${z.id})` : undefined);
 
 /** Daily reward pops up by itself once per app launch. */
 let dailyAutoShown = false;
+
+/**
+ * The open book on the reading stand (where the Kids Corner used to be), in
+ * painting pixels. Its pages are tilted: corners about (1089,425) (1260,444)
+ * (1216,545) (1037,515), so the sides lean ~25° (bottom to the left) and the
+ * top and bottom slope ~8° (down to the right). The ad is a box centred on
+ * the pages, tilted the same way (skewY, then skewX, around its centre) so it
+ * lies on them. The Android app draws a native ad there with the same tilt.
+ */
+const AD_PAGES = { x: 1077.5, y: 434.5, w: 150, h: 85 };
+const AD_SKEW = { x: -25.2, y: 8 };
+
+function RoomAdBook({ hidden }: { hidden: boolean }) {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  useAdBookSlot(el, !hidden, AD_SKEW);
+  if (!adsAvailable()) return null;
+  return (
+    <div
+      ref={setEl}
+      className="absolute pointer-events-none"
+      style={{
+        left: `${(AD_PAGES.x / IMAGE_W) * 100}%`,
+        top: `${(AD_PAGES.y / IMAGE_H) * 100}%`,
+        width: `${(AD_PAGES.w / IMAGE_W) * 100}%`,
+        height: `${(AD_PAGES.h / IMAGE_H) * 100}%`,
+      }}
+      data-testid="room-ad-book"
+    >
+      {adBookStandIn() && !hidden && (
+        <div
+          style={{ transform: `skewY(${AD_SKEW.y}deg) skewX(${AD_SKEW.x}deg)` }}
+          className="w-full h-full flex items-center gap-1 text-[9px] leading-tight text-[#3b2414]">
+          <div className="h-full aspect-square rounded-sm bg-[#c9a46a]/70" />
+          <div className="flex-1 flex flex-col justify-between h-full">
+            <span><b className="bg-[#c98a2b] text-white px-0.5 rounded-sm mr-0.5">Ad</b>Test ad (development only)</span>
+            <span className="self-stretch text-center rounded bg-[#7a4a1e] text-[#fdf3dc]">Install</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function RoomMenu() {
   const [, setLocation] = useLocation();
@@ -274,15 +319,21 @@ export default function RoomMenu() {
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.8 }}
         />
-        {/* Glow: soft gold light that fades out from each object's edge (blurred
-            strokes, drawn once). The whole layer breathes slowly. */}
+        {/* Glow: soft gold light inside each object, faint in the middle and
+            growing brighter towards its edge (a wide blurred stroke clipped to
+            the object, no crisp line). The whole layer breathes slowly. */}
         <svg viewBox={`0 0 ${IMAGE_W} ${IMAGE_H}`} preserveAspectRatio="none" className="room-glow absolute inset-0 w-full h-full pointer-events-none" aria-hidden>
           <defs>
-            <filter id="glow-wide" filterUnits="userSpaceOnUse" x="-40" y="-40" width={IMAGE_W + 80} height={IMAGE_H + 80}>
-              <feGaussianBlur stdDeviation="7" />
+            <filter id="glow-inner" filterUnits="userSpaceOnUse" x="-40" y="-40" width={IMAGE_W + 80} height={IMAGE_H + 80}>
+              <feGaussianBlur stdDeviation="8" />
             </filter>
+            {ZONES.map((z) => (
+              <clipPath key={z.id} id={`clip-${z.id}`}>
+                <path d={OUTLINES[z.id]} />
+              </clipPath>
+            ))}
             <filter id="glow-soft" filterUnits="userSpaceOnUse" x="-40" y="-40" width={IMAGE_W + 80} height={IMAGE_H + 80}>
-              <feGaussianBlur stdDeviation="2.2" />
+              <feGaussianBlur stdDeviation="4" />
             </filter>
             {/* Borders that pass behind the sofa / flower pots are hidden there,
                 with a slightly soft edge so the glow tucks in behind them. */}
@@ -304,9 +355,10 @@ export default function RoomMenu() {
           <g fill="none" strokeLinejoin="round">
             {ZONES.map((z) => (
               <g key={z.id} mask={maskFor(z)}>
-                <path d={OUTLINES[z.id]} stroke="rgba(255,200,105,.6)" strokeWidth={11} filter="url(#glow-wide)" />
-                <path d={OUTLINES[z.id]} stroke="rgba(255,222,150,.6)" strokeWidth={3} filter="url(#glow-soft)" />
-                <path d={OUTLINES[z.id]} stroke="rgba(255,238,195,.45)" strokeWidth={1} />
+                <g clipPath={`url(#clip-z.id)`}>
+                  <path d={OUTLINES[z.id]} stroke="rgba(255,200,110,.3)" strokeWidth={34} filter="url(#glow-inner)" />
+                  <path d={OUTLINES[z.id]} stroke="rgba(255,225,160,.25)" strokeWidth={8} filter="url(#glow-soft)" />
+                </g>
               </g>
             ))}
           </g>
@@ -318,9 +370,10 @@ export default function RoomMenu() {
           <g fill="none" strokeLinejoin="round">
             {ZONES.map((z) => (
               <g key={z.id} mask={maskFor(z)}>
-                <path d={OUTLINES[z.id]} fill="rgba(255,214,140,.05)" stroke="rgba(255,196,95,.7)" strokeWidth={14} filter="url(#glow-wide)" />
-                <path d={OUTLINES[z.id]} stroke="rgba(255,226,160,.75)" strokeWidth={3.5} filter="url(#glow-soft)" />
-                <path d={OUTLINES[z.id]} stroke="rgba(255,244,215,.75)" strokeWidth={1.2} />
+                <g clipPath={`url(#clip-z.id)`}>
+                  <path d={OUTLINES[z.id]} stroke="rgba(255,200,110,.4)" strokeWidth={34} filter="url(#glow-inner)" />
+                  <path d={OUTLINES[z.id]} stroke="rgba(255,225,160,.32)" strokeWidth={8} filter="url(#glow-soft)" />
+                </g>
               </g>
             ))}
           </g>
@@ -336,9 +389,10 @@ export default function RoomMenu() {
             aria-hidden
           >
             <g fill="none" strokeLinejoin="round" mask={maskFor(ZONES.find((z) => z.id === active)!)}>
-              <path d={OUTLINES[active]} fill="rgba(255,214,140,.08)" stroke="rgba(255,196,95,.8)" strokeWidth={15} filter="url(#glow-wide)" />
-              <path d={OUTLINES[active]} stroke="rgba(255,226,160,.85)" strokeWidth={3.5} filter="url(#glow-soft)" />
-              <path d={OUTLINES[active]} stroke="rgba(255,244,215,.9)" strokeWidth={1.3} />
+              <g clipPath={`url(#clip-active)`}>
+                  <path d={OUTLINES[active]} stroke="rgba(255,200,110,.55)" strokeWidth={34} filter="url(#glow-inner)" />
+                  <path d={OUTLINES[active]} stroke="rgba(255,225,160,.45)" strokeWidth={8} filter="url(#glow-soft)" />
+                </g>
             </g>
           </svg>
         )}
@@ -357,6 +411,13 @@ export default function RoomMenu() {
               <stop offset="60%" stopColor="#ffe08f" />
               <stop offset="100%" stopColor="#f2b24d" />
             </linearGradient>
+            {/* A bright band that sweeps across the title every few seconds. */}
+            <linearGradient id="title-shine" gradientUnits="userSpaceOnUse" x1={TITLE_X - 260} y1="0" x2={TITLE_X - 140} y2="40">
+              <stop offset="0%" stopColor="#fff" stopOpacity="0" />
+              <stop offset="50%" stopColor="#fff" stopOpacity=".4" />
+              <stop offset="100%" stopColor="#fff" stopOpacity="0" />
+              <animateTransform attributeName="gradientTransform" type="translate" values="0 0; 0 0; 420 0" keyTimes="0; .6; 1" dur="4.5s" repeatCount="indefinite" />
+            </linearGradient>
             {/* A soft shadow under the area names (no outline). */}
             <filter id="label-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width={IMAGE_W} height={IMAGE_H}>
               <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" floodColor="#1a0c03" floodOpacity=".85" />
@@ -371,18 +432,25 @@ export default function RoomMenu() {
               </feMerge>
             </filter>
           </defs>
-          {/* The game's name in the window: the book emblem, then "Cozy" with
-              "Corner" a line below and a little to the right. */}
-          <g transform="translate(357 86)" data-testid="room-logo">
-            <GameLogo size={64} />
-          </g>
-          <g className="room-title" filter="url(#title-glow)" data-testid="room-title">
-            <text x={362} y={188} textAnchor="middle" dominantBaseline="middle">
-              Cozy
-            </text>
-            <text x={415} y={245} textAnchor="middle" dominantBaseline="middle">
-              Corner
-            </text>
+          {/* The game's name, centred in the window: it floats gently and a
+              light sweeps across it now and then. */}
+          <g className="room-title-float" data-testid="room-title">
+            <g className="room-title" filter="url(#title-glow)">
+              <text x={TITLE_X} y={165} textAnchor="middle" dominantBaseline="middle">
+                Cozy
+              </text>
+              <text x={TITLE_X} y={228} textAnchor="middle" dominantBaseline="middle">
+                Corner
+              </text>
+            </g>
+            <g className="room-title-shine" fill="url(#title-shine)">
+              <text x={TITLE_X} y={165} textAnchor="middle" dominantBaseline="middle">
+                Cozy
+              </text>
+              <text x={TITLE_X} y={228} textAnchor="middle" dominantBaseline="middle">
+                Corner
+              </text>
+            </g>
           </g>
           {ZONES.map((z) => (
             <text
@@ -399,6 +467,8 @@ export default function RoomMenu() {
             </text>
           ))}
         </svg>
+
+        <RoomAdBook hidden={showDaily} />
 
         {/* Touch targets, on top. */}
         <svg viewBox={`0 0 ${IMAGE_W} ${IMAGE_H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full" role="menu" aria-label="Main menu">

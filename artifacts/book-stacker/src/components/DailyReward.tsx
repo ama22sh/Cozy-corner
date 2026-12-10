@@ -8,10 +8,13 @@ import { useState } from "react";
 import { Check, Coins, Gift, Lightbulb, Move, Sparkles, Trash2, X } from "lucide-react";
 import { MagicBookArt } from "@/components/MagicBookArt";
 import { audio } from "@/lib/audio";
+import { RewardAdButton } from "@/components/RewardAdButton";
+import { adsAvailable } from "@/lib/ads";
 import {
   CYCLE_DAYS,
   DAILY_REWARDS,
   claimDailyLogin,
+  recoverMissedDay,
   useDailyLogin,
   type DailyReward,
 } from "@/lib/dailyLogin";
@@ -70,6 +73,7 @@ type Props = { open: boolean; onClose: () => void; onClaimed?: () => void };
 export function DailyRewardModal({ open, onClose, onClaimed }: Props) {
   const status = useDailyLogin();
   const [won, setWon] = useState<{ day: number; reward: DailyReward } | null>(null);
+  const [recovered, setRecovered] = useState<{ day: number; reward: DailyReward } | null>(null);
 
   const claim = () => {
     const res = claimDailyLogin();
@@ -81,6 +85,7 @@ export function DailyRewardModal({ open, onClose, onClaimed }: Props) {
 
   const close = () => {
     setWon(null);
+    setRecovered(null);
     onClose();
   };
 
@@ -122,8 +127,34 @@ export function DailyRewardModal({ open, onClose, onClaimed }: Props) {
             </div>
             <p className="text-xs text-muted-foreground mb-3">
               Come back every day to collect a gift.
-              {status.missed && <span className="text-amber-300"> You missed a day, so it's back to day 1.</span>}
+              {status.missed && !(status.recoverable && adsAvailable()) && (
+                <span className="text-amber-300"> You missed a day, so it's back to day 1.</span>
+              )}
+              {recovered && (
+                <span className="text-emerald-300" data-testid="daily-recovered">
+                  {" "}Day {recovered.day} claimed: {rewardParts(recovered.reward).join(", ")}. Your streak continues!
+                </span>
+              )}
             </p>
+            {status.missed && status.recoverable && adsAvailable() && (
+              <div className="mb-3 rounded-lg border border-amber-300/50 bg-amber-400/10 p-3 flex items-center gap-3 flex-wrap" data-testid="daily-missed">
+                <p className="text-sm text-amber-100 flex-1 min-w-[200px]">
+                  You missed day {status.recoverable}. Watch an ad to claim its gift and keep your streak going.
+                </p>
+                <RewardAdButton
+                  label={`Watch an ad · claim day ${status.recoverable}`}
+                  onReward={() => {
+                    const r = recoverMissedDay();
+                    if (r) {
+                      audio.perfect();
+                      setRecovered(r);
+                    }
+                  }}
+                  testId="button-ad-daily"
+                  className="min-w-[220px]"
+                />
+              </div>
+            )}
 
             <div className="grid grid-cols-10 gap-1.5" data-testid="daily-reward-grid">
               {DAILY_REWARDS.map((r, i) => {

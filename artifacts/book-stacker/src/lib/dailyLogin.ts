@@ -91,6 +91,11 @@ export type DailyLoginStatus = {
   claimedThrough: number;
   /** The streak was broken since the last claim, so it went back to day 1. */
   missed: boolean;
+  /**
+   * Exactly one day was missed: watching an ad claims that day's gift and
+   * keeps the streak (recoverMissedDay). The missed day's number, else null.
+   */
+  recoverable: number | null;
   cycles: number;
 };
 
@@ -107,6 +112,23 @@ function todayKey(now = new Date(serverNow())): string {
 function yesterdayKey(now = new Date(serverNow())): string {
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   return dateKey(d);
+}
+
+function daysAgoKey(n: number, now = new Date(serverNow())): string {
+  return dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+}
+
+/** The one missed day that an ad can win back, or null. */
+function recoverableDay(s: Stored, now: Date): number | null {
+  if (!RESET_ON_MISS || !s.lastClaimed || s.day >= CYCLE_DAYS) return null;
+  return s.lastClaimed === daysAgoKey(2, now) ? s.day + 1 : null;
+}
+
+function give(reward: DailyReward) {
+  if (reward.coins) addCoins(reward.coins);
+  if (reward.powerups) grantPowerUps(reward.powerups);
+  if (reward.magicBooks) grantMagicBooks(reward.magicBooks);
+  if (reward.notes) addNotes(reward.notes);
 }
 
 function read(): Stored {
@@ -139,15 +161,29 @@ export function getDailyLogin(now = new Date(serverNow())): DailyLoginStatus {
   const s = read();
   const today = todayKey(now);
   if (s.lastClaimed === today) {
-    return { canClaim: false, today: s.day, claimedThrough: s.day, missed: false, cycles: s.cycles };
+    return { canClaim: false, today: s.day, claimedThrough: s.day, missed: false, recoverable: null, cycles: s.cycles };
   }
   const continued = s.lastClaimed === yesterdayKey(now) || (!RESET_ON_MISS && s.lastClaimed !== null);
   // A finished cycle (day 30 claimed) starts fresh at day 1.
   if (!continued || s.day >= CYCLE_DAYS) {
     const missed = s.lastClaimed !== null && !continued;
-    return { canClaim: true, today: 1, claimedThrough: 0, missed, cycles: s.cycles };
+    return { canClaim: true, today: 1, claimedThrough: 0, missed, recoverable: missed ? recoverableDay(s, now) : null, cycles: s.cycles };
   }
-  return { canClaim: true, today: s.day + 1, claimedThrough: s.day, missed: false, cycles: s.cycles };
+  return { canClaim: true, today: s.day + 1, claimedThrough: s.day, missed: false, recoverable: null, cycles: s.cycles };
+}
+
+/**
+ * After a rewarded ad: claims the one missed day's gift, as if it had been
+ * claimed yesterday, so today continues the streak.
+ */
+export function recoverMissedDay(now = new Date(serverNow())): { day: number; reward: DailyReward } | null {
+  const s = read();
+  const day = recoverableDay(s, now);
+  if (!day || s.lastClaimed === todayKey(now)) return null;
+  const reward = DAILY_REWARDS[day - 1];
+  give(reward);
+  write({ lastClaimed: yesterdayKey(now), day, cycles: s.cycles + (day === CYCLE_DAYS ? 1 : 0) });
+  return { day, reward };
 }
 
 /** Claims today's gift. Returns the reward given, or null if already claimed. */
@@ -156,10 +192,7 @@ export function claimDailyLogin(now = new Date(serverNow())): { day: number; rew
   if (!status.canClaim) return null;
   const day = status.today;
   const reward = DAILY_REWARDS[day - 1];
-  if (reward.coins) addCoins(reward.coins);
-  if (reward.powerups) grantPowerUps(reward.powerups);
-  if (reward.magicBooks) grantMagicBooks(reward.magicBooks);
-  if (reward.notes) addNotes(reward.notes);
+  give(reward);
   write({
     lastClaimed: todayKey(now),
     day,

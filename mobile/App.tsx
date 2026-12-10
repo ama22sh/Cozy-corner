@@ -5,6 +5,7 @@ import Constants from "expo-constants";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { NavigationBar } from "expo-navigation-bar";
 import { WebView } from "react-native-webview";
+import { ADS_READY, GameAdBook, showAd, showAdPrivacyOptions, startAds, type AdBookRect } from "./ads";
 import type {
   AndroidWebViewProps,
   IOSWebViewProps,
@@ -109,6 +110,18 @@ export default function App() {
   const [failed, setFailed] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
+  /** The home room's ad book: on the room or not, its pages' spot (null: hidden), and the screen size to place it. */
+  const [adBook, setAdBook] = useState<{ room: boolean; rect: AdBookRect | null; skew: { x: number; y: number } }>({
+    room: false,
+    rect: null,
+    skew: { x: 0, y: 0 },
+  });
+  const [size, setSize] = useState({ width: 0, height: 0 });
+
+  // Ads: Google's consent form (where needed) and the SDK, once at launch.
+  useEffect(() => {
+    void startAds();
+  }, []);
 
   // Landscape only (app.json says so too; this also covers Expo Go).
   useEffect(() => {
@@ -131,7 +144,7 @@ export default function App() {
   const onMessage = useCallback(
     (e: { nativeEvent: { data: string; url: string } }) => {
       const { data, url: from } = e.nativeEvent;
-      let msg: { type?: string; id?: string; url?: string } | null = null;
+      let msg: { type?: string; id?: string; url?: string; kind?: string; rect?: AdBookRect | null; room?: boolean; skew?: { x?: unknown; y?: unknown } } | null = null;
       try {
         msg = JSON.parse(data);
       } catch {
@@ -150,6 +163,17 @@ export default function App() {
         void googleSignIn(msg.id).then(answer);
       } else if (msg.type === "google-signout") {
         if (GOOGLE && googleConfigured) void GOOGLE.GoogleSignin.signOut().catch(() => {});
+      } else if (msg.type === "ad-show" && typeof msg.id === "string" && (msg.kind === "rewarded" || msg.kind === "interstitial")) {
+        const id = msg.id;
+        void showAd(msg.kind).then((ad) => answer({ id, ad }));
+      } else if (msg.type === "ad-book") {
+        const r = msg.rect;
+        const ok = !!r && [r.x, r.y, r.w, r.h, r.vw, r.vh].every((n) => typeof n === "number" && Number.isFinite(n));
+        const deg = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 45 ? v : 0);
+        setAdBook({ room: msg.room === true, rect: ok ? r! : null, skew: { x: deg(msg.skew?.x), y: deg(msg.skew?.y) } });
+      } else if (msg.type === "ad-privacy" && typeof msg.id === "string") {
+        const id = msg.id;
+        void showAdPrivacyOptions().then((privacy) => answer({ id, privacy }));
       } else if (msg.type === "open-url" && typeof msg.url === "string" && OPENABLE.test(msg.url)) {
         void Linking.openURL(msg.url).catch(() => {});
       }
@@ -168,7 +192,7 @@ export default function App() {
   };
 
   return (
-    <View style={styles.root}>
+    <View style={styles.root} onLayout={(e) => setSize(e.nativeEvent.layout)}>
       <StatusBar hidden />
       <NavigationBar hidden />
       {failed ? (
@@ -215,7 +239,7 @@ export default function App() {
           webviewDebuggingEnabled={__DEV__}
           onNavigationStateChange={onNav}
           // Tells the game what this app can do before its code runs.
-          injectedJavaScriptBeforeContentLoaded={`window.__cozyNative=${JSON.stringify({ google: GOOGLE_READY })};true;`}
+          injectedJavaScriptBeforeContentLoaded={`window.__cozyNative=${JSON.stringify({ google: GOOGLE_READY, ads: ADS_READY })};true;`}
           onMessage={onMessage}
           onLoadEnd={() => setLoading(false)}
           onError={(e) => setFailed(e.nativeEvent.description || "Network error")}
@@ -228,6 +252,7 @@ export default function App() {
           <Text style={[styles.small, { marginTop: 12 }]}>Opening Cozy Corner…</Text>
         </View>
       )}
+      {!failed && <GameAdBook rect={adBook.rect} room={adBook.room} skew={adBook.skew} width={size.width} height={size.height} />}
     </View>
   );
 }

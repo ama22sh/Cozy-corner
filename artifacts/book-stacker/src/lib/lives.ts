@@ -84,6 +84,16 @@ export function loseBook(): Lives {
   return getLives(now);
 }
 
+/** One book from a rewarded ad. Returns false when already full. */
+export function grantBook(): boolean {
+  const now = serverNow();
+  const s = settle(now);
+  if (s.books >= MAX_BOOKS) return false;
+  const books = s.books + 1;
+  write({ books, since: books >= MAX_BOOKS ? now : s.since });
+  return true;
+}
+
 /** Buys books with coins or notes. Returns false when short or already full. */
 export function buyBooks(kind: "one" | "full", currency: Currency = "coins"): boolean {
   const now = serverNow();

@@ -8,7 +8,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Clock, List, ShoppingBag, X, Sparkles, Heart } from "lucide-react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
-import { MAX_BOOKS, REFILL_MS, formatCountdown, useLives } from "@/lib/lives";
+import { MAX_BOOKS, REFILL_MS, formatCountdown, grantBook, useLives } from "@/lib/lives";
+import { RewardAdButton } from "@/components/RewardAdButton";
 import { isOcean, PORCELAIN, tint, tw } from "@/lib/skin";
 
 /**
@@ -317,6 +318,9 @@ function BooksOverlay({ onClose }: { onClose: () => void }) {
         <BookRow books={books} w={22} h={64} gap={6} />
       </div>
       <RefillProgress books={books} nextInMs={nextInMs} />
+      {books < MAX_BOOKS && (
+        <RewardAdButton label="Watch an ad · +1 Life" onReward={grantBook} testId="button-ad-life" className="mb-3" />
+      )}
       <div className="flex gap-2">
         <Button variant="outline" className="flex-1" onClick={onClose}>
           Close
@@ -345,6 +349,7 @@ export function OutOfBooks() {
         Your shelf is empty. Wait for a Live to come back, or get more in the Shop.
       </p>
       <RefillProgress books={books} nextInMs={nextInMs} />
+      <RewardAdButton label="Watch an ad · +1 Life" onReward={grantBook} testId="button-ad-life" className="mb-3" />
       <div className="flex gap-2">
         <Link href="/levels" className="flex-1">
           <Button variant="outline" className="w-full">

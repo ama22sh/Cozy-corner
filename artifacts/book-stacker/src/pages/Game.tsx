@@ -34,9 +34,11 @@ import { MIN_VIEW_H, MIN_VIEW_W, propScale, viewHeight } from "@/lib/viewport";
 import { Button } from "@/components/ui/button";
 import { loseBook, useBookCount } from "@/lib/lives";
 import { rewardLevel } from "@/lib/economy";
+import { adsAvailable, countLevelEnd } from "@/lib/ads";
 import { claimMilestones, type Milestone } from "@/lib/unlocks";
 import { saveShelfZone } from "@/lib/shelfZone";
-import { consumePowerUp, usePowerUpStock } from "@/lib/powerups";
+import { consumePowerUp, grantPowerUps, usePowerUpStock, type PowerUpKind } from "@/lib/powerups";
+import { RewardAdButton } from "@/components/RewardAdButton";
 import { clearSavedGame, loadSavedGame, saveGame, type SavedGame } from "@/lib/savedGame";
 import { OutOfBooks } from "@/components/BooksMeter";
 import { usePageSkin } from "@/lib/skin";
@@ -376,6 +378,9 @@ const ghostTransform = (x: number, y: number, ox: number, oy: number) =>
   `translate3d(${x - ox}px, ${y - oy}px, 0)`;
 
 /** A centred wooden card over the dimmed board (pause menu, questions). */
+const POWERUP_ONE: Record<PowerUpKind, string> = { hint: "Hint", move: "Move", remove: "Remove block" };
+const POWERUP_PLURAL: Record<PowerUpKind, string> = { hint: "Hints", move: "Moves", remove: "Remove blocks" };
+
 function GameDialog({ title, testId, children }: { title: string; testId: string; children: React.ReactNode }) {
   return (
     <div
@@ -431,6 +436,20 @@ export default function Game({ levelId }: { levelId: string }) {
     if (pausedAt) dispatch({ type: "shiftStart", by: Date.now() - pausedAt });
     setPaused(false);
     setPausedAt(null);
+  };
+  /**
+   * Ad for a power-up: one ran out (`empty`), or the player tapped "Watch ad"
+   * under the power-ups and picks which one. The clock stands still meanwhile.
+   */
+  const [outOf, setOutOf] = useState<{ kind: PowerUpKind; empty: boolean } | null>(null);
+  const offerPowerUp = (kind: PowerUpKind, empty = true) => {
+    setOutOf({ kind, empty });
+    setPausedAt(Date.now());
+  };
+  const closeOutOf = () => {
+    if (pausedAt) dispatch({ type: "shiftStart", by: Date.now() - pausedAt });
+    setPausedAt(null);
+    setOutOf(null);
   };
   /** Another level was left unfinished: ask before playing this one. */
   const [conflict, setConflict] = useState<SavedGame | null>(() => {
@@ -664,6 +683,7 @@ export default function Game({ levelId }: { levelId: string }) {
     if (!playLevel || state.status !== "playing" || thinking) return;
     if (stock.hint <= 0) {
       audio.invalid();
+      if (adsAvailable()) return offerPowerUp("hint");
       return say("No Hints left. Get more in the Shop with coins.");
     }
     dispatch({ type: "setTool", tool: null });
@@ -701,6 +721,7 @@ export default function Game({ levelId }: { levelId: string }) {
     const turningOn = state.tool !== tool;
     if (turningOn && stock[tool] <= 0) {
       audio.invalid();
+      if (adsAvailable()) return offerPowerUp(tool);
       return say(`No ${tool === "move" ? "Moves" : "Remove blocks"} left. Get more in the Shop with coins.`);
     }
     dispatch({ type: "setTool", tool, stock });
@@ -716,12 +737,12 @@ export default function Game({ levelId }: { levelId: string }) {
 
   // Tick for move limits (stopped while paused or asking about another level)
   useEffect(() => {
-    if (!level || state.status !== "playing" || outOfBooks || paused || conflict) return;
+    if (!level || state.status !== "playing" || outOfBooks || paused || outOf || conflict) return;
     const t = setInterval(() => {
       dispatch({ type: "tick", now: Date.now(), level });
     }, 250);
     return () => clearInterval(t);
-  }, [level, state.status, outOfBooks, paused, conflict]);
+  }, [level, state.status, outOfBooks, paused, outOf, conflict]);
 
   // Save the level after every move so it can be continued later. Nothing is
   // saved before the first book goes in; a restart, win or loss forgets it.
@@ -765,6 +786,16 @@ export default function Game({ levelId }: { levelId: string }) {
     const t = setTimeout(() => dispatch({ type: "fail", reason: "No moves left — no remaining book fits." }), 700);
     return () => clearTimeout(t);
   }, [playLevel, state.status, state.placed, state.pending]);
+
+  // Every finished level (won or lost) counts toward the next full-screen ad.
+  const endCountedRef = useRef(false);
+  useEffect(() => {
+    if (state.status === "playing") endCountedRef.current = false;
+    else if (!endCountedRef.current) {
+      endCountedRef.current = true;
+      countLevelEnd();
+    }
+  }, [state.status, state.startedAt]);
 
   // A lost level costs one book (once per attempt).
   useEffect(() => {
@@ -1469,6 +1500,7 @@ export default function Game({ levelId }: { levelId: string }) {
         disabled={state.status !== "playing"}
         onHint={onHint}
         onTool={onTool}
+        onAd={adsAvailable() ? () => offerPowerUp("hint", false) : undefined}
       />
 
       {/* Floating drag ghost */}
@@ -1523,6 +1555,45 @@ export default function Game({ levelId }: { levelId: string }) {
       )}
 
       {state.status === "playing" && bookCount <= 0 && <OutOfBooks />}
+
+      {outOf && state.status === "playing" && (
+        <GameDialog title={outOf.empty ? `Out of ${POWERUP_PLURAL[outOf.kind]}` : "Free power-up"} testId="out-of-powerup">
+          <p className="text-center text-muted-foreground font-serif italic">
+            {outOf.empty ? "Watch a short ad for one more, or get more in the Shop." : "Pick one, then watch a short ad to get it."}
+          </p>
+          {!outOf.empty && (
+            <div className="flex gap-2" data-testid="powerup-pick">
+              {(["hint", "move", "remove"] as const).map((k) => (
+                <Button
+                  key={k}
+                  variant={outOf.kind === k ? "default" : "outline"}
+                  className="flex-1 px-2"
+                  onClick={() => setOutOf({ kind: k, empty: false })}
+                  data-testid={`pick-${k}`}
+                >
+                  {POWERUP_ONE[k]}
+                </Button>
+              ))}
+            </div>
+          )}
+          <RewardAdButton
+            label={`Watch an ad · +1 ${POWERUP_ONE[outOf.kind]}`}
+            onReward={() => {
+              grantPowerUps({ [outOf.kind]: 1 });
+              closeOutOf();
+            }}
+            testId="button-ad-powerup"
+          />
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={closeOutOf} data-testid="button-outof-close">
+              Close
+            </Button>
+            <Button variant="outline" className="flex-1" onClick={() => setLocation("/shop")}>
+              Shop
+            </Button>
+          </div>
+        </GameDialog>
+      )}
 
       {paused && !magicOpen && state.status === "playing" && !conflict && (
         <GameDialog title="Paused" testId="pause-menu">

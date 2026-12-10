@@ -886,10 +886,10 @@ html, body {
 /* Room menu glow (pages/RoomMenu.tsx): the idle glow layer breathes as one
    (only its opacity animates, so it stays smooth on phones); a touched object's
    bright glow fades in. */
-.room-glow { opacity: .72; }
+.room-glow { opacity: .8; }
 /* Every object's glow slowly rises to touch strength and settles back. */
 .room-glow-loop { opacity: 0; will-change: opacity; animation: room-glow-loop 9s ease-in-out infinite; }
-@keyframes room-glow-loop { 0%, 100% { opacity: 0; } 50% { opacity: .68; } }
+@keyframes room-glow-loop { 0%, 100% { opacity: 0; } 50% { opacity: .6; } }
 .room-glow-active { will-change: opacity; animation: room-glow-in 260ms ease-out both; }
 @keyframes room-glow-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .room-glow-loop { animation: none; opacity: .3; } .room-glow-active { animation: none; } }
@@ -897,19 +897,24 @@ html, body {
 /* Room menu area names and the game title (pages/RoomMenu.tsx), in painting pixels. */
 .room-label {
   /* Same as the headings in Settings (e.g. "Appearance"): the cozy font in
-     the menu's amber, no outline; a soft shadow keeps it readable. */
+     the menu's amber; a soft shadow keeps it readable. */
   font-family: var(--app-font-serif);
   font-size: 30px;
   fill: hsl(var(--primary));
-  /* A very thin, soft white edge around the letters. */
-  stroke: rgba(255, 252, 240, .7);
-  stroke-width: 1.2px;
+  /* A thin dark-brown edge, the same colour as the "Cozy Corner" title's. */
+  stroke: rgba(60, 30, 8, .85);
+  stroke-width: 2.4px;
   stroke-linejoin: round;
   paint-order: stroke fill;
   filter: url(#label-shadow);
   transition: fill 220ms ease;
 }
 .room-label.is-active { fill: hsl(40 90% 72%); }
+/* The title floats gently; a copy with a moving white band adds the shine. */
+.room-title-float { animation: room-title-float 5s ease-in-out infinite; }
+@keyframes room-title-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.room-title-shine { font-family: var(--app-font-display); font-size: 60px; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .room-title-float { animation: none; } .room-title-shine { display: none; } }
 .room-title {
   font-family: var(--app-font-display);
   font-size: 60px;

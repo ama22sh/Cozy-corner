@@ -109,6 +109,8 @@ class AudioEngine {
   private fadeSpeed = 0;
   /** True while fading one track out to switch to another. */
   private switching = false;
+  /** True while an ad covers the game: everything stays quiet. */
+  private adPlaying = false;
 
   constructor() {
     if (typeof document !== "undefined") {
@@ -116,7 +118,7 @@ class AudioEngine {
       document.addEventListener("visibilitychange", () => {
         if (!this.music) return;
         if (document.hidden) this.music.pause();
-        else if (this.musicWanted && this.musicOn) this.music.play().catch(() => {});
+        else if (this.musicWanted && this.musicOn && !this.adPlaying) this.music.play().catch(() => {});
       });
     }
   }
@@ -168,6 +170,19 @@ class AudioEngine {
     g.cancelScheduledValues(t);
     g.setValueAtTime(g.value, t);
     g.linearRampToValueAtTime(level, t + 0.08);
+  }
+
+  /** Quiet while an ad plays (ads have their own sound). */
+  pauseForAd() {
+    this.adPlaying = true;
+    this.music?.pause();
+    this.rampMaster(0);
+  }
+
+  resumeAfterAd() {
+    this.adPlaying = false;
+    this.rampMaster(this.sfxLevel());
+    if (this.music && this.musicWanted && this.musicOn && !document.hidden) this.music.play().catch(() => {});
   }
 
   /** For the testing perf report: how the audio output is set up. */
