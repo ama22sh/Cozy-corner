@@ -886,10 +886,10 @@ html, body {
 /* Room menu glow (pages/RoomMenu.tsx): the idle glow layer breathes as one
    (only its opacity animates, so it stays smooth on phones); a touched object's
    bright glow fades in. */
-.room-glow { opacity: .8; }
+.room-glow { opacity: .65; }
 /* Every object's glow slowly rises to touch strength and settles back. */
 .room-glow-loop { opacity: 0; will-change: opacity; animation: room-glow-loop 9s ease-in-out infinite; }
-@keyframes room-glow-loop { 0%, 100% { opacity: 0; } 50% { opacity: .6; } }
+@keyframes room-glow-loop { 0%, 100% { opacity: 0; } 50% { opacity: .32; } }
 .room-glow-active { will-change: opacity; animation: room-glow-in 260ms ease-out both; }
 @keyframes room-glow-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .room-glow-loop { animation: none; opacity: .3; } .room-glow-active { animation: none; } }
@@ -924,3 +924,29 @@ html, body {
   stroke-linejoin: round;
   paint-order: stroke fill;
 }
+
+/* Welcome and loading screens (pages/Welcome.tsx, components/LoadingScreen.tsx):
+   the game's name in warm gold with a thin dark-brown edge, like the room title. */
+.welcome-title {
+  font-family: var(--app-font-display);
+  /* Room around the letters: the gold fill is clipped to this box, and the
+     script's tall C and low y reach past a normal line. */
+  line-height: 1.4;
+  padding: 0.12em 0.3em 0.42em;
+  background: linear-gradient(180deg, #fff1c9 0%, #f2c66b 55%, #d99a3c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(1px 0 0 #3c1e08) drop-shadow(-1px 0 0 #3c1e08) drop-shadow(0 1px 0 #3c1e08)
+    drop-shadow(0 -1px 0 #3c1e08) drop-shadow(0 0 14px rgba(255, 207, 122, 0.45));
+}
+.loading-fill {
+  background: linear-gradient(90deg, #d99a3c, #f2c66b 50%, #fff1c9 60%, #f2c66b 70%, #d99a3c);
+  background-size: 200% 100%;
+  animation: loading-shimmer 1.4s linear infinite;
+  transition: width 120ms linear;
+}
+@keyframes loading-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.loading-line { display: inline-block; animation: loading-line 900ms ease-out both; }
+@keyframes loading-line { from { opacity: 0; transform: translateY(4px); } 20%, 85% { opacity: 1; transform: none; } to { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .loading-fill, .loading-line { animation: none; } }

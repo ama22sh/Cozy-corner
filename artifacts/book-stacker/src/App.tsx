@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Switch, Route, Redirect, Router as WouterRouter, useLocation } from "wouter";
 import { useHashLocation } from "wouter/use-hash-location";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -18,6 +18,9 @@ import BookReader from "@/pages/BookReader";
 import ModeSelect from "@/pages/ModeSelect";
 import Shop from "@/pages/Shop";
 import RoomMenu from "@/pages/RoomMenu";
+import Welcome from "@/pages/Welcome";
+import { LoadingScreen } from "@/components/LoadingScreen";
+import { finishWelcome, needsWelcome } from "@/lib/welcome";
 import { loadProgress } from "@/lib/storage";
 import { audio } from "@/lib/audio";
 import { TimeProvider } from "@/lib/TimeContext";
@@ -59,6 +62,32 @@ function HomeLayer() {
 /** Home: the painted room menu, or the classic button menu (Settings → Home screen). */
 function Home() {
   return loadProgress().settings.classicMenu ? <Title /> : <RoomMenu />;
+}
+
+/**
+ * First the welcome screen (until signed in or playing as a guest; the Account
+ * page stays reachable for signing in), then the loading screen, then the game.
+ */
+function Gate({ children }: { children: ReactNode }) {
+  const [location] = useLocation();
+  const [stage, setStage] = useState<"welcome" | "loading" | "ready">(() => (needsWelcome() ? "welcome" : "loading"));
+  useEffect(() => {
+    if (stage === "welcome" && !needsWelcome()) setStage("loading");
+  }, [location, stage]);
+  const ready = useCallback(() => setStage("ready"), []);
+  if (stage === "welcome") {
+    if (location === "/account") return <>{children}</>;
+    return (
+      <Welcome
+        onGuest={() => {
+          finishWelcome();
+          setStage("loading");
+        }}
+      />
+    );
+  }
+  if (stage === "loading") return <LoadingScreen onDone={ready} />;
+  return <>{children}</>;
 }
 
 const queryClient = new QueryClient();
@@ -157,8 +186,10 @@ function App() {
             {...(HASH_ROUTING ? { hook: useHashLocation } : { base: import.meta.env.BASE_URL.replace(/\/$/, "") })}
           >
             <ScaleForRoute />
-            <HomeLayer />
-            <Router />
+            <Gate>
+              <HomeLayer />
+              <Router />
+            </Gate>
           </WouterRouter>
           <Toaster />
           <ServerNotices />

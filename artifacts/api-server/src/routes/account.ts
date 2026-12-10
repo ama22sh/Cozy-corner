@@ -40,8 +40,6 @@ const displayName = z
   .min(2, { message: "Names need at least 2 characters." })
   .max(24, { message: "Names can be at most 24 characters." })
   .regex(/^[\p{L}\p{N} _.'-]+$/u, { message: "Names can use letters, numbers, spaces and . _ ' -" });
-/** Accounts are for players 13 and older. */
-const ageConfirmed = z.literal(true, { message: "Please confirm you're 13 or older." });
 const code = z.string().trim().regex(/^\d{6}$/, { message: "Codes are 6 digits." });
 
 /** Parses the body or answers 400 with the first problem in plain words. */
@@ -156,7 +154,7 @@ router.patch("/me", requirePlayer, async (req, res) => {
  * signed-in guest into an account (same player, so all progress stays).
  */
 router.post("/auth/register", registerIpLimit, requirePlayer, async (req, res) => {
-  const p = parse(z.object({ email, password, displayName: displayName.optional(), ageConfirmed }), req);
+  const p = parse(z.object({ email, password, displayName: displayName.optional() }), req);
   if (!p.ok) return void res.status(400).json({ error: p.error });
   const playerId = res.locals.playerId as string;
 
@@ -175,10 +173,9 @@ router.post("/auth/register", registerIpLimit, requirePlayer, async (req, res) =
     }
     throw e;
   }
-  await db
-    .update(playersTable)
-    .set({ ageConfirmedAt: new Date(), ...(p.data.displayName ? { displayName: p.data.displayName } : {}) })
-    .where(eq(playersTable.id, playerId));
+  if (p.data.displayName) {
+    await db.update(playersTable).set({ displayName: p.data.displayName }).where(eq(playersTable.id, playerId));
+  }
   const emailSent = emailEnabled() ? await sendCode(req, playerId, p.data.email, "verify") : false;
   res.status(201).json({ account: await accountOf(playerId), emailSent });
 });
@@ -212,17 +209,17 @@ router.post("/auth/login", loginIpLimit, loginEmailLimit, async (req, res) => {
 /* ───────────── Sign in with Google ───────────── */
 
 /**
- * POST /api/auth/google — { idToken, ageConfirmed? } from the Android app's
+ * POST /api/auth/google — { idToken } from the Android app's
  * Google sign-in.
  *  - A Google account we know: signs in to its player (new token). The game
  *    then decides which progress to keep, as with an email sign-in.
  *  - A new Google account: attached to the signed-in player (guest or email
- *    account), so all progress stays. Creating an account needs ageConfirmed.
+ *    account), so all progress stays. There is no age limit.
  * Answers { playerId, token (null when it stays the same player), account, created }.
  */
 router.post("/auth/google", googleIpLimit, requirePlayer, async (req, res) => {
   if (!googleEnabled()) return void res.status(503).json({ error: "Google sign-in isn't available yet." });
-  const p = parse(z.object({ idToken: z.string().min(10).max(8192), ageConfirmed: z.boolean().optional() }), req);
+  const p = parse(z.object({ idToken: z.string().min(10).max(8192) }), req);
   if (!p.ok) return void res.status(400).json({ error: p.error });
   const who = await verifyGoogleIdToken(p.data.idToken);
   if (!who) return void res.status(401).json({ error: "Google sign-in didn't work. Please try again." });
@@ -243,9 +240,6 @@ router.post("/auth/google", googleIpLimit, requirePlayer, async (req, res) => {
   if (current.google) {
     return void res.status(409).json({ error: "This device is signed in with another Google account. Sign out first." });
   }
-  if (current.isGuest && p.data.ageConfirmed !== true) {
-    return void res.status(400).json({ error: "Please confirm you're 13 or older.", needsAge: true });
-  }
   try {
     await db.insert(googleLoginsTable).values({ playerId: caller, googleSub: who.sub, email: who.email });
   } catch (e) {
@@ -255,13 +249,9 @@ router.post("/auth/google", googleIpLimit, requirePlayer, async (req, res) => {
   }
   const name = who.name?.trim().slice(0, 24);
   const goodName = name && name.length >= 2 && /^[\p{L}\p{N} _.'-]+$/u.test(name) ? name : null;
-  await db
-    .update(playersTable)
-    .set({
-      ...(current.isGuest ? { ageConfirmedAt: new Date() } : {}),
-      ...(!current.displayName && goodName ? { displayName: goodName } : {}),
-    })
-    .where(eq(playersTable.id, caller));
+  if (!current.displayName && goodName) {
+    await db.update(playersTable).set({ displayName: goodName }).where(eq(playersTable.id, caller));
+  }
   res.status(201).json({ playerId: caller, token: null, account: await accountOf(caller), created: true });
 });
 

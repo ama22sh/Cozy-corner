@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { ArrowLeft, BadgeCheck, KeyRound, LogOut, Mail, Pencil, Trash2, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +25,8 @@ import {
   type SaveChoice,
 } from "@/lib/account";
 import { GoogleCancelled, nativeGoogleAvailable, nativeGoogleSignIn } from "@/lib/native";
+import { finishWelcome, setWelcomeStart, welcomeStart } from "@/lib/welcome";
+import { DayRoomBackdrop } from "@/pages/Welcome";
 
 /** In the Android app; in development a stand-in token tries the same flow in the browser. */
 const GOOGLE_HERE = nativeGoogleAvailable() || import.meta.env.DEV;
@@ -47,9 +49,9 @@ type View =
   | { name: "password" }
   | { name: "rename" }
   | { name: "choose"; choice: SaveChoice }
-  | { name: "google-age"; idToken: string }
   | { name: "confirm-signout" }
-  | { name: "confirm-delete" };
+  | { name: "confirm-delete" }
+  | { name: "welcome-google" };
 
 const message = (e: unknown) => (e instanceof AccountError ? e.message : "Something went wrong. Please try again.");
 
@@ -59,12 +61,23 @@ export default function Account() {
   const [account, setAccount] = useState<AccountT | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const signedOutAs = signedOutEmail();
+  // Opened from the welcome screen: start on that form, and go back (or on to
+  // the game) instead of showing this page's home.
+  const [welcome] = useState(() => welcomeStart());
+  const [, navigate] = useLocation();
+  const leaveWelcome = (signedIn: boolean) => {
+    if (signedIn) finishWelcome();
+    setWelcomeStart(null);
+    navigate("/");
+  };
 
   const load = () => {
     setView({ name: "loading" });
     fetchAccount()
       .then((a) => {
         setAccount(a);
+        if (welcome && !a.isGuest) return leaveWelcome(true);
+        if (welcome) return setView(welcome === "google" ? { name: "welcome-google" } : welcome === "signin" ? { name: "signin" } : { name: "register" });
         setView({ name: "home" });
       })
       .catch((e) => setView({ name: "offline", message: message(e) }));
@@ -72,21 +85,20 @@ export default function Account() {
   useEffect(load, []);
 
   const go = (v: View, note: string | null = null) => {
+    if (welcome && v.name === "home") return leaveWelcome(!!account && !account.isGuest);
     setNotice(note);
     setView(v);
   };
 
   const [googleBusy, setGoogleBusy] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
-  /** Runs Google sign-in; idToken is passed again after the age question. */
-  const google = async (idToken?: string, ageConfirmed = false) => {
+  /** Runs Google sign-in. */
+  const google = async () => {
     setGoogleBusy(true);
     setGoogleError(null);
     try {
-      const token = idToken ?? (await googleToken());
-      const r = await signInWithGoogle(token, ageConfirmed);
-      if (r.kind === "needs-age") go({ name: "google-age", idToken: token });
-      else if (r.kind === "choose") go({ name: "choose", choice: r.choice });
+      const r = await signInWithGoogle(await googleToken());
+      if (r.kind === "choose") go({ name: "choose", choice: r.choice });
       else load();
     } catch (e) {
       if (!(e instanceof GoogleCancelled)) setGoogleError(e instanceof Error ? e.message : message(e));
@@ -109,17 +121,39 @@ export default function Account() {
       </>
     );
 
+  // From the welcome screen, Google sign-in starts straight away.
+  const [googleStarted, setGoogleStarted] = useState(false);
+  useEffect(() => {
+    if (view.name === "welcome-google" && !googleStarted) {
+      setGoogleStarted(true);
+      void google();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.name]);
+
   return (
-    <div className="ocean-page min-h-screen">
-      <div className="min-h-screen px-4 py-8 max-w-md mx-auto">
+    <div className={welcome ? "fixed inset-0 overflow-y-auto" : "ocean-page min-h-screen"} data-welcome={welcome ? "1" : undefined}>
+      {welcome && (
+        <div className="fixed inset-0 -z-0">
+          <DayRoomBackdrop />
+        </div>
+      )}
+      <div className="relative min-h-screen px-4 py-8 max-w-md mx-auto">
         <div className="flex items-center gap-3 mb-8">
-          <Link href="/settings">
-            <Button variant="ghost" size="sm" data-testid="button-back">
+          {welcome ? (
+            <Button variant="ghost" size="sm" className="bg-[#2a1708]/75 text-amber-50 hover:bg-[#2a1708]/90" onClick={() => leaveWelcome(false)} data-testid="button-back">
               <ArrowLeft className="w-4 h-4 mr-1" />
-              Settings
+              Back
             </Button>
-          </Link>
-          <h1 className="font-display text-3xl">Account</h1>
+          ) : (
+            <Link href="/settings">
+              <Button variant="ghost" size="sm" data-testid="button-back">
+                <ArrowLeft className="w-4 h-4 mr-1" />
+                Settings
+              </Button>
+            </Link>
+          )}
+          <h1 className={`font-display text-3xl${welcome ? " welcome-title" : ""}`}>{welcome ? "Cozy Corner" : "Account"}</h1>
         </div>
 
         {notice && (
@@ -129,6 +163,17 @@ export default function Account() {
         )}
 
         {view.name === "loading" && <p className="text-sm text-muted-foreground">Loading…</p>}
+
+        {view.name === "welcome-google" && (
+          <Card title="Continue with Google">
+            <div className="space-y-2">
+              {googleButton("Continue with Google")}
+              <Button variant="ghost" className="w-full" onClick={() => leaveWelcome(false)}>
+                Back
+              </Button>
+            </div>
+          </Card>
+        )}
 
         {view.name === "offline" && (
           <Card title="Can't reach your account">
@@ -280,15 +325,6 @@ export default function Account() {
           />
         )}
 
-        {view.name === "google-age" && (
-          <AgeForm
-            busy={googleBusy}
-            error={googleError}
-            onCancel={() => go({ name: "home" })}
-            onConfirm={() => void google(view.idToken, true)}
-          />
-        )}
-
         {view.name === "choose" && <ChooseSave choice={view.choice} onCancelled={() => go({ name: "home" })} />}
 
         {view.name === "confirm-signout" && (
@@ -425,7 +461,6 @@ function RegisterForm({ onCancel, onDone }: { onCancel: () => void; onDone: (a: 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [age, setAge] = useState(false);
   const { busy, error, submit } = useSubmit();
   return (
     <FormCard
@@ -436,44 +471,14 @@ function RegisterForm({ onCancel, onDone }: { onCancel: () => void; onDone: (a: 
       submitLabel="Create account"
       onCancel={onCancel}
       onSubmit={submit(async () => {
-        const r = await createAccount(email, password, name, age);
+        const r = await createAccount(email, password, name);
         onDone(r.account, r.emailSent);
       })}
     >
       <Field id="name" label="Name (optional)" value={name} onChange={setName} autoComplete="nickname" maxLength={24} />
       <Field id="email" label="Email" type="email" inputMode="email" value={email} onChange={setEmail} autoComplete="email" />
       <Field id="password" label="Password" type="password" value={password} onChange={setPassword} autoComplete="new-password" hint="At least 8 characters." />
-      <AgeCheck checked={age} onChange={setAge} />
     </FormCard>
-  );
-}
-
-/** Accounts are for players 13 and older. */
-function AgeCheck({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="flex items-center gap-2 text-sm" data-testid="age-check">
-      <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      I'm 13 or older
-    </label>
-  );
-}
-
-function AgeForm(props: { busy: boolean; error: string | null; onCancel: () => void; onConfirm: () => void }) {
-  const [age, setAge] = useState(false);
-  return (
-    <Card title="One more thing">
-      <p className="text-sm text-muted-foreground mb-4">Cozy Corner accounts are for players 13 and older.</p>
-      <AgeCheck checked={age} onChange={setAge} />
-      {props.error && <p className="mt-3 text-sm text-destructive">{props.error}</p>}
-      <div className="mt-4 flex gap-2">
-        <Button variant="outline" className="flex-1" onClick={props.onCancel} disabled={props.busy}>
-          Cancel
-        </Button>
-        <Button className="flex-1" disabled={!age || props.busy} onClick={props.onConfirm} data-testid="button-age-continue">
-          {props.busy ? "Please wait…" : "Continue"}
-        </Button>
-      </div>
-    </Card>
   );
 }
 

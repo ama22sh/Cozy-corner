@@ -25,6 +25,7 @@ import {
   type Snapshot,
 } from "@/lib/cloud";
 import { nativeGoogleSignOut } from "@/lib/native";
+import { resetWelcome } from "@/lib/welcome";
 
 export type Account = {
   playerId: string;
@@ -82,12 +83,11 @@ export async function fetchAccount(): Promise<Account> {
   return r.body;
 }
 
-export async function createAccount(email: string, password: string, displayName: string, ageConfirmed: boolean) {
+export async function createAccount(email: string, password: string, displayName: string) {
   await ensurePlayer();
   const r = await send<{ account: Account; emailSent: boolean }>("/auth/register", "POST", {
     email,
     password,
-    ageConfirmed,
     ...(displayName.trim() ? { displayName } : {}),
   });
   if (r.status !== 201) fail(r, "Couldn't create your account.");
@@ -177,22 +177,16 @@ export async function signIn(email: string, password: string): Promise<SaveChoic
 
 export type GoogleResult =
   | { kind: "done" }
-  | { kind: "choose"; choice: SaveChoice }
-  | { kind: "needs-age" };
+  | { kind: "choose"; choice: SaveChoice };
 
 /**
  * Sign in with Google, with the ID token from the Android app. A Google
  * account new to us becomes this player's account (progress stays); a known
  * one switches this device to it, like an email sign-in.
  */
-export async function signInWithGoogle(idToken: string, ageConfirmed = false): Promise<GoogleResult> {
+export async function signInWithGoogle(idToken: string): Promise<GoogleResult> {
   await ensurePlayer();
-  const r = await send<{ playerId: string; token: string | null; account: Account; needsAge?: boolean }>(
-    "/auth/google",
-    "POST",
-    { idToken, ...(ageConfirmed ? { ageConfirmed } : {}) },
-  );
-  if (r.status === 400 && r.body.needsAge) return { kind: "needs-age" };
+  const r = await send<{ playerId: string; token: string | null; account: Account }>("/auth/google", "POST", { idToken });
   if (r.status !== 200 && r.status !== 201) fail(r, "Couldn't sign you in with Google.");
   if (!r.body.token) {
     // Same player: this device is now (or already was) that account.
@@ -274,6 +268,7 @@ async function switchPlayer(token: string, playerId: string, account: Account): 
 /** Clears this device's game data and starts again as a new guest. */
 function startFresh() {
   clearSignedOutNotice();
+  resetWelcome();
   writeState(null);
   applyAndReload({});
 }

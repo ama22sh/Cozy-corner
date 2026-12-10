@@ -1,10 +1,13 @@
 import { Link } from "wouter";
 import { useState } from "react";
-import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, ArrowUpDown, Palette, Check, Lock, Wrench, LayoutList, Cloud, CloudOff, RefreshCw, UserRound, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, ArrowUpDown, Palette, Check, Lock, Wrench, LayoutList, Cloud, CloudOff, RefreshCw, UserRound, ShieldCheck, Trophy, Pencil, LogIn } from "lucide-react";
+import { resetWelcome } from "@/lib/welcome";
+import { AVATARS, saveAvatar, useAvatar } from "@/lib/profile";
+import { readState } from "@/lib/cloud";
 import { adPrivacyAvailable, openAdPrivacyOptions } from "@/lib/ads";
 import { syncNow, useCloudStatus } from "@/lib/cloud";
 import { SKINS, applySkin, skinAvailable, usePageSkin, type Skin } from "@/lib/skin";
-import { FEATURE_LEVEL, resetClaimedRewards, setDevUnlockAll, SHOW_TEST_TOOLS, useUnlocks } from "@/lib/unlocks";
+import { FEATURE_LEVEL, playerTitle, resetClaimedRewards, setDevUnlockAll, SHOW_TEST_TOOLS, useUnlocks } from "@/lib/unlocks";
 
 /** Level that unlocks a theme (Classic is always open). */
 const skinLevel = (skin: Skin) => (skin === "ocean" ? FEATURE_LEVEL["skin-ocean"] : FEATURE_LEVEL["skin-forest"]);
@@ -100,6 +103,7 @@ export default function Settings() {
               <Wrench className="w-4 h-4" /> Testing
             </h2>
             <div className="space-y-4">
+              <ProfileCard />
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <div className="font-serif">Unlock everything</div>
@@ -398,6 +402,98 @@ export default function Settings() {
 }
 
 /** Google's ad consent form, to change the choice made at first launch (Android app only). */
+/**
+ * The player's profile: picture, name and title. Tapping the picture opens a
+ * choice of cozy characters.
+ */
+function ProfileCard() {
+  const avatar = useAvatar();
+  const [picking, setPicking] = useState(false);
+  const account = readState()?.account ?? null;
+  const name = account?.displayName ?? account?.email ?? "Guest";
+  const rank = playerTitle();
+  return (
+    <div className="rounded-md border border-amber-300/40 bg-black/15 p-4" data-testid="profile">
+      <div className="flex items-center gap-4">
+        <button
+          type="button"
+          onClick={() => setPicking((v) => !v)}
+          className="relative w-16 h-16 shrink-0 rounded-full grid place-items-center text-4xl ring-2 ring-amber-300 shadow-lg transition hover:scale-105"
+          style={{ background: avatar.bg }}
+          aria-label={`Profile picture: ${avatar.name}. Tap to change.`}
+          aria-expanded={picking}
+          data-testid="profile-avatar"
+        >
+          {avatar.emoji}
+          <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-amber-400 text-[#3b2414] grid place-items-center shadow">
+            <Pencil className="w-3.5 h-3.5" />
+          </span>
+        </button>
+        <div className="min-w-0">
+          <div className="font-serif text-lg truncate" data-testid="profile-name">
+            {name}
+          </div>
+          {!account && <div className="text-xs text-muted-foreground">Not signed in</div>}
+          <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 border border-amber-300/40 px-2 py-0.5 text-sm text-amber-200" data-testid="profile-title">
+            <Trophy className="w-3.5 h-3.5" /> {rank.title}
+          </div>
+        </div>
+      </div>
+      {/* Back to the first screen: guests go straight there; signed-in
+          players sign out on the Account page first. */}
+      {account ? (
+        <Link href="/account">
+          <Button variant="outline" size="sm" className="mt-3 w-full" data-testid="button-to-login">
+            <LogIn className="w-4 h-4 mr-2" /> Sign out to the login screen
+          </Button>
+        </Link>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-3 w-full"
+          onClick={() => {
+            resetWelcome();
+            // Reload at the home screen (the app uses #/ routes).
+            if (import.meta.env.VITE_HASH_ROUTER === "1") {
+              window.location.hash = "#/";
+              window.location.reload();
+            } else window.location.assign(import.meta.env.BASE_URL);
+          }}
+          data-testid="button-to-login"
+        >
+          <LogIn className="w-4 h-4 mr-2" /> Go to the login screen
+        </Button>
+      )}
+      {picking && (
+        <div className="mt-4" data-testid="avatar-picker">
+          <div className="text-xs text-muted-foreground mb-2">Choose your picture</div>
+          <div className="grid grid-cols-6 gap-2">
+            {AVATARS.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                title={a.name}
+                aria-label={a.name}
+                aria-pressed={a.id === avatar.id}
+                onClick={() => {
+                  saveAvatar(a.id);
+                  setPicking(false);
+                }}
+                className={`aspect-square rounded-full grid place-items-center text-2xl transition ${a.id === avatar.id ? "ring-2 ring-amber-300 scale-105" : "opacity-80 hover:opacity-100"}`}
+                style={{ background: a.bg }}
+                data-testid={`avatar-${a.id}`}
+              >
+                {a.emoji}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AdPrivacySection() {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

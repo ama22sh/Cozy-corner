@@ -74,10 +74,10 @@ Cozy library-themed 2D drag-and-drop puzzle game. Frontend-only (React + Vite, w
 - **Game** (`src/lib/account.ts`, `src/pages/Account.tsx`, route `/account`, entry in Settings): create account, confirm email, sign in, forgot/reset/change password, rename, sign out, delete. Signing in where both the device and the account have progress asks which to keep. Sign-out starts the device fresh as a guest.
 
 ## Server control, save checks, Google sign-in (Phase 2, part 2)
-- **Kids mode removed**: the game is for players 13+. Creating an account (email or Google) needs "I'm 13 or older" (`players.age_confirmed_at`).
+- **No age limit**: anyone can play and make an account; there is no age question. (`players.age_confirmed_at` is an old column, no longer set.)
 - **`/api/config` in the game** (`src/lib/serverConfig.ts`, `components/ServerNotices.tsx`): Railway variables `MIN_CLIENT_VERSION` (blocking update screen), `LATEST_CLIENT_VERSION` (optional update note), `MAINTENANCE_MESSAGE` (note + cloud save paused). The app version is `mobile/app.json` `expo.version` (`__APP_VERSION__`). Daily rewards and lives use the server's clock when the phone's is off by 2+ minutes.
 - **Save checks** (`api-server/src/lib/saveChecks.ts`): uploads with impossible values (stars > 3, coins outside 0..50M, notes outside 0..500k) or too-fast growth (coins, notes, completed levels per hour since the last save) are refused with 422 and logged with the rule.
-- **Google sign-in**: table `google_logins`; `POST /api/auth/google { idToken, ageConfirmed? }` (`lib/google.ts` checks the token against Google's keys, audience `GOOGLE_CLIENT_IDS`). A new Google account attaches to the signed-in player; a known one signs in (with the which-progress choice). In development, `dev-google:<id>` tokens stand in for real ones (never in production).
+- **Google sign-in**: table `google_logins`; `POST /api/auth/google { idToken }` (`lib/google.ts` checks the token against Google's keys, audience `GOOGLE_CLIENT_IDS`). A new Google account attaches to the signed-in player; a known one signs in (with the which-progress choice). In development, `dev-google:<id>` tokens stand in for real ones (never in production).
 - **Android app** (`mobile/App.tsx`): native Google sign-in (`@react-native-google-signin/google-signin`, needs a real build, not Expo Go) with `extra.googleWebClientId` in app.json; the game asks via `postMessage` and gets a `cozy-native` event back. Store links for updates open through the app.
 - **Google Cloud** (project CozyCorner-Project): Web client "Cozy Corner server" (its id is in app.json and Railway), Android client "Cozy Corner Android" for `com.cozycorner.bookstacker` with the EAS upload key's SHA-1. When the app is on Google Play, add another Android client with Play's app-signing SHA-1 (Play Console → App integrity). Sign-in screen is in Testing (test users only) until a homepage and privacy policy are added.
 
@@ -90,3 +90,9 @@ Cozy library-themed 2D drag-and-drop puzzle game. Frontend-only (React + Vite, w
 - In a browser during development a stand-in ad appears instead, so the flows can be tried.
 - Before ads serve fully: link the app to its Play Store listing in AdMob (app review), and publish `app-ads.txt` on the developer website.
 - **Room picture**: `public/menu_room_day.png` now has the reading stand instead of the play tent (only that corner was repainted; the rest is pixel-identical, so the tap areas still line up).
+
+## Welcome, loading and profile
+- **Welcome screen** (`pages/Welcome.tsx`, `lib/welcome.ts`): shown first until the player is signed in or picks "Play as a guest" (`cozy-welcome-done`, device-only; signing out shows it again). Sign in / Create account / Google open the Account page in "welcome mode" (`setWelcomeStart`), which returns to `/` when done. Background: `public/menu_day.png`.
+- **Loading screen** (`components/LoadingScreen.tsx`): after the welcome and at every launch; waits ~2 s and for `menu_room_day.png` (max 6 s). `App.tsx` `Gate` runs welcome → loading → game.
+- **Profile** (Settings → Testing, `lib/profile.ts`): picture from 12 cozy characters (`book-stacker-avatar`, cloud-saved), account name, and the player title from `playerTitle()`.
+- **Expo Go sign-in** uses the local API and its local database: start it with `pnpm --filter @workspace/db run dev-db` (port 5433). Accounts there are test-only, separate from the live server.

@@ -18,9 +18,8 @@
  * Tip: run localStorage.setItem("book-stacker-show-zones", "1") and reload to
  * see every touch area outlined in blue while adjusting them.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "wouter";
-import { motion } from "framer-motion";
 import { BooksMeter } from "@/components/BooksMeter";
 import { DailyRewardModal } from "@/components/DailyReward";
 import { WalletPill } from "@/components/Currency";
@@ -295,9 +294,24 @@ export default function RoomMenu() {
   };
 
   const src = `${import.meta.env.BASE_URL}${IMAGE}`;
+  // Everything (painting, glow, names, buttons) fades in together once the
+  // painting has loaded, so the text never shows before the picture.
+  const [ready, setReady] = useState(false);
+  const imgRef = useCallback((img: HTMLImageElement | null) => {
+    if (img?.complete && img.naturalWidth > 0) setReady(true);
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), 4000); // never wait forever
+    return () => clearTimeout(t);
+  }, []);
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#1a1009]" data-testid="room-menu">
+    <div
+      className="fixed inset-0 overflow-hidden bg-[#1a1009] transition-opacity duration-500 ease-out"
+      style={{ opacity: ready ? 1 : 0 }}
+      data-testid="room-menu"
+      data-ready={ready ? "1" : "0"}
+    >
       {/* The painting zoomed to fill the whole screen, centred; touch areas in % of it. */}
       <div
         className="absolute left-1/2 top-1/2"
@@ -310,14 +324,14 @@ export default function RoomMenu() {
         }}
         data-testid="room-painting"
       >
-        <motion.img
+        <img
+          ref={imgRef}
           src={src}
           alt=""
           draggable={false}
+          onLoad={() => setReady(true)}
+          onError={() => setReady(true)}
           className="absolute inset-0 w-full h-full select-none pointer-events-none"
-          initial={{ opacity: 0, scale: 1.02 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.8 }}
         />
         {/* Glow: soft gold light inside each object, faint in the middle and
             growing brighter towards its edge (a wide blurred stroke clipped to
@@ -390,8 +404,8 @@ export default function RoomMenu() {
           >
             <g fill="none" strokeLinejoin="round" mask={maskFor(ZONES.find((z) => z.id === active)!)}>
               <g clipPath={`url(#clip-active)`}>
-                  <path d={OUTLINES[active]} stroke="rgba(255,200,110,.55)" strokeWidth={34} filter="url(#glow-inner)" />
-                  <path d={OUTLINES[active]} stroke="rgba(255,225,160,.45)" strokeWidth={8} filter="url(#glow-soft)" />
+                  <path d={OUTLINES[active]} stroke="rgba(255,200,110,.35)" strokeWidth={34} filter="url(#glow-inner)" />
+                  <path d={OUTLINES[active]} stroke="rgba(255,225,160,.28)" strokeWidth={8} filter="url(#glow-soft)" />
                 </g>
             </g>
           </svg>
