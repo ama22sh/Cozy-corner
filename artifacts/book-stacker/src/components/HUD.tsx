@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Move, ArrowLeft, Pause, Clock } from "lucide-react";
-import { Link } from "wouter";
+import { useLocation } from "wouter";
 import { BooksMeter } from "@/components/BooksMeter";
 import { isForest, isOcean, PORCELAIN, tint } from "@/lib/skin";
 
@@ -106,6 +106,7 @@ export function HUD({
   frozenAt,
   onPause,
 }: Props) {
+  const [, navigate] = useLocation();
   const elapsed = useElapsed(startedAt, finishedAt ?? frozenAt);
   const movesLeft = moveLimit ? Math.max(0, moveLimit - moves) : null;
   const movesWarn = movesLeft !== null && movesLeft <= 2;
@@ -126,11 +127,12 @@ export function HUD({
     // No bar of its own: the buttons sit straight on the room's wall.
     <header className="w-full">
       <div className="relative w-full flex items-center" style={{ padding: GAP, gap: GAP }}>
-        <Link href="/levels">
-          <BarButton title="Back to levels" testId="button-back">
-            <ArrowLeft style={{ width: ICON, height: ICON }} />
-          </BarButton>
-        </Link>
+        {/* Switches screens in the app. (A link around this button made the
+            browser load the whole page again, because the button keeps its
+            click to itself.) */}
+        <BarButton title="Back to levels" onClick={() => navigate("/levels")} testId="button-back">
+          <ArrowLeft style={{ width: ICON, height: ICON }} />
+        </BarButton>
         <BarButton title="Pause" onClick={onPause} testId="button-pause">
           <Pause style={{ width: ICON, height: ICON }} />
         </BarButton>

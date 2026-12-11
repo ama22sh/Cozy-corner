@@ -15,6 +15,20 @@
       "port": 5173
     },
     {
+      "name": "book-stacker (production)",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "artifacts/book-stacker/node_modules/vite/bin/vite.js",
+        "preview",
+        "--config",
+        "artifacts/book-stacker/vite.config.ts",
+        "artifacts/book-stacker",
+        "--port",
+        "5173"
+      ],
+      "port": 5173
+    },
+    {
       "name": "api-server",
       "runtimeExecutable": "node",
       "runtimeArgs": [

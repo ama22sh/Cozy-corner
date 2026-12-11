@@ -101,6 +101,28 @@ export function setCabinetStyle(theme: Theme, id: string) {
   const p = loadDecor();
   save({ ...p, styles: { ...p.styles, [theme]: id } });
 }
+/**
+ * The room's own props (always there unless removed in Decorations → Arrange
+ * room; removed ones are listed under Desk props to place back). The sign and
+ * the wall lamp can't be removed. Ocean Blue adds its plates and vase.
+ */
+export const ROOM_PROPS: { id: string; label: string; forest?: string; theme?: Theme }[] = [
+  { id: "mythsStack", label: "Myths books", forest: "Woodland books" },
+  { id: "plant", label: "Plant", forest: "Fern" },
+  { id: "lantern", label: "Lantern", forest: "Firefly jar" },
+  { id: "openBook", label: "Open book", forest: "Terrarium" },
+  { id: "tallStack", label: "Book stack" },
+  { id: "candle", label: "Candle", forest: "Toadstools" },
+  { id: "frontStack", label: "Small stack" },
+  { id: "mug", label: "Mug" },
+  { id: "plateBig", label: "Big plate", theme: "ocean" },
+  { id: "plateSmall", label: "Small plate", theme: "ocean" },
+  { id: "vase", label: "Leaf vase", theme: "ocean" },
+];
+export function roomPropsFor(theme: Theme) {
+  return ROOM_PROPS.filter((r) => !r.theme || r.theme === theme).map((r) => ({ id: r.id, label: theme === "forest" && r.forest ? r.forest : r.label }));
+}
+
 export function setPropShown(id: string, shown: boolean) {
   const p = loadDecor();
   save({ ...p, hidden: shown ? p.hidden.filter((h) => h !== id) : [...new Set([...p.hidden, id])] });

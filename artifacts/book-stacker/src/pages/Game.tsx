@@ -19,7 +19,7 @@ import {
   rowsOf,
   settle,
 } from "@/game/gameLogic";
-import { Shelf } from "@/components/Shelf";
+import { Shelf, createHoverStore } from "@/components/Shelf";
 import { BookTray } from "@/components/BookTray";
 import { HUD } from "@/components/HUD";
 import { CompleteOverlay } from "@/components/CompleteOverlay";
@@ -41,7 +41,11 @@ import { consumePowerUp, grantPowerUps, usePowerUpStock, type PowerUpKind } from
 import { RewardAdButton } from "@/components/RewardAdButton";
 import { clearSavedGame, loadSavedGame, saveGame, type SavedGame } from "@/lib/savedGame";
 import { OutOfBooks } from "@/components/BooksMeter";
-import { usePageSkin } from "@/lib/skin";
+import { isOcean, tint, usePageSkin } from "@/lib/skin";
+import { TUTORIAL_FINISH, TUTORIAL_LEVEL, TUTORIAL_STEPS, setTutorialDone, tutorialPending } from "@/lib/tutorial";
+import { TutorialFinish, TutorialGuide, type TutorialSpot } from "@/components/Tutorial";
+import { markTipSeen, tipsFor, type LevelTip } from "@/lib/levelTips";
+import { panelCard } from "@/lib/panelLook";
 import { MagicBookArt } from "@/components/MagicBookArt";
 import { MAGIC_BOOK_PRICE, spendMagicBook, useMagicBookCount } from "@/lib/magicBook";
 
@@ -382,21 +386,23 @@ const POWERUP_ONE: Record<PowerUpKind, string> = { hint: "Hint", move: "Move", r
 const POWERUP_PLURAL: Record<PowerUpKind, string> = { hint: "Hints", move: "Moves", remove: "Remove blocks" };
 
 function GameDialog({ title, testId, children }: { title: string; testId: string; children: React.ReactNode }) {
+  // Colour theme: warm wood (classic), navy porcelain (Ocean Blue), or the
+  // same recoloured to emerald by tint() (Forest Green). Buttons and text
+  // already follow the theme through its colour variables (skins.css).
+  const ocean = isOcean();
+  const card = panelCard();
   return (
     <div
       className="absolute inset-0 z-[60] flex items-center justify-center"
-      style={{ background: "rgba(10,6,3,.62)", backdropFilter: "blur(2px)" }}
+      style={{ background: ocean ? tint("rgba(3,12,28,.62)") : "rgba(10,6,3,.62)", backdropFilter: "blur(2px)" }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       data-testid={testId}
     >
       <div
-        className="w-[420px] max-w-[90%] rounded-2xl border-2 p-6 flex flex-col gap-4"
-        style={{
-          borderColor: "hsl(38 60% 52%)",
-          background: "linear-gradient(180deg, hsl(24 40% 20%), hsl(20 40% 12%))",
-          boxShadow: "0 20px 50px rgba(0,0,0,.7), inset 0 1px 0 hsl(38 75% 62% / .4)",
-        }}
+        // ocean-page: the theme's colour variables (skins.css) for the title, text and buttons.
+        className={`relative w-[420px] max-w-[90%] rounded-2xl border-2 p-6 flex flex-col gap-4${ocean ? " ocean-page" : ""}`}
+        style={card}
       >
         <h2 className="font-serif text-3xl text-primary text-center">{title}</h2>
         {children}
@@ -451,6 +457,16 @@ export default function Game({ levelId }: { levelId: string }) {
     setPausedAt(null);
     setOutOf(null);
   };
+  /**
+   * First-time tutorial (lib/tutorial.ts): the step shown on level 1, or null.
+   * `tutRan` stays true once the lesson was played this visit (clock, finish card).
+   */
+  const lessonFor = (lid: number) => lid === TUTORIAL_LEVEL && tutorialPending();
+  const [tutIdx, setTutIdx] = useState<number | null>(() => (lessonFor(id) ? 0 : null));
+  const [tutRan, setTutRan] = useState(() => lessonFor(id));
+  const [tutNote, setTutNote] = useState<string | null>(null);
+  const [tutFinish, setTutFinish] = useState(false);
+  const tutStep = tutIdx !== null ? TUTORIAL_STEPS[tutIdx] ?? null : null;
   /** Another level was left unfinished: ask before playing this one. */
   const [conflict, setConflict] = useState<SavedGame | null>(() => {
     const g = loadSavedGame();
@@ -484,7 +500,10 @@ export default function Game({ levelId }: { levelId: string }) {
   // (ghostRef) so following the finger doesn't re-render the whole board.
   const [pointerPos, setPointerPos] = useState<{ x: number; y: number } | null>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
-  const [hoverCell, setHoverCell] = useState<{ shelfId: string; x: number; y: number } | null>(null);
+  // The cell under the finger / mouse lives in a small store, not in state:
+  // dragging across a cupboard then redraws only its preview (Shelf.tsx).
+  const [hoverStore] = useState(createHoverStore);
+  const setHoverCell = hoverStore.set;
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const isDragRef = useRef(false);
   /**
@@ -513,14 +532,22 @@ export default function Game({ levelId }: { levelId: string }) {
   // Drag and tap both work (a tap picks a book up, a drag carries it), so the
   // old tap-only mode from Settings is no longer used.
   const tapMode = false;
-  const trayLeft = prefs.traySide !== "right";
+  // Remaining books: a column on the left / right, or a row along the table.
+  const trayBottom = prefs.traySide === "bottom";
+  const trayLeft = prefs.traySide === "left";
 
   // Reset on level change
   useEffect(() => {
     if (level) {
       recordedRef.current = false;
       setRewards([]);
-      dispatch({ type: "init", level, resume: savedFor(level) });
+      // The lesson always starts from an empty cupboard.
+      const lesson = lessonFor(level.id);
+      setTutIdx(lesson ? 0 : null);
+      setTutRan(lesson);
+      setTutNote(null);
+      setTutFinish(false);
+      dispatch({ type: "init", level, resume: lesson ? null : savedFor(level) });
       const g = loadSavedGame();
       setConflict(g && g.levelId !== level.id ? g : null);
       setPaused(false);
@@ -530,6 +557,56 @@ export default function Game({ levelId }: { levelId: string }) {
       setPointerPos(null);
     }
   }, [id, level]);
+
+  /**
+   * One-time tips on the level that first brings in something new (lib/levelTips.ts),
+   * shown just after it opens; the clock waits until they are closed.
+   */
+  const [tips, setTips] = useState<LevelTip[]>([]);
+  useEffect(() => {
+    setTips([]);
+    if (!level || lessonFor(level.id)) return undefined;
+    const list = tipsFor(level);
+    if (!list.length) return undefined;
+    const t = setTimeout(() => {
+      // Not over the "unfinished level" question: they show next time instead.
+      const g = loadSavedGame();
+      if (g && g.levelId !== level.id) return;
+      setTips(list);
+      setPausedAt((p) => p ?? Date.now());
+    }, 700);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, level]);
+  const tip = tips[0] ?? null;
+  const closeTip = () => {
+    if (!tip) return;
+    audio.click();
+    markTipSeen(tip.id);
+    const rest = tips.slice(1);
+    setTips(rest);
+    if (!rest.length && !paused) {
+      if (pausedAt) dispatch({ type: "shiftStart", by: Date.now() - pausedAt });
+      setPausedAt(null);
+    }
+  };
+
+  // Lesson: once the asked-for book is on the shelf, go on to the next step.
+  useEffect(() => {
+    if (tutStep?.kind !== "place") return;
+    if (state.placed.some((p) => p.book.id === tutStep.bookId)) {
+      setTutNote(null);
+      setTutIdx((i) => (i === null ? null : i + 1 < TUTORIAL_STEPS.length ? i + 1 : null));
+    }
+  }, [state.placed, tutStep]);
+  // Lesson won: it's done for good; the closing card shows over "level complete".
+  useEffect(() => {
+    if (tutRan && state.status === "won") {
+      setTutorialDone();
+      setTutIdx(null);
+      setTutFinish(true);
+    }
+  }, [tutRan, state.status]);
 
   // Audio bootstrap is handled at the App level (works on any page).
   // Here we only re-sync the current sound preference each time the
@@ -633,12 +710,13 @@ export default function Game({ levelId }: { levelId: string }) {
       setCellSize((c) => Math.max(28, Math.min(c - 1, Math.floor(c * fit))));
     }
     // Remember where the shelves can go, for the Decorations page (lib/shelfZone.ts).
-    saveShelfZone(area.getBoundingClientRect(), trayLeft);
-  }, [touch, cellSize, state.shelves, touchRow, trayLeft]);
+    saveShelfZone(area.getBoundingClientRect(), prefs.traySide);
+  }, [touch, cellSize, state.shelves, touchRow, prefs.traySide]);
 
   // Only needed once the level is over (stars, best time); the running clock
   // lives in the HUD so it doesn't re-render the whole board every tick.
-  const elapsed = state.finishedAt ? (state.finishedAt - state.startedAt) / 1000 : 0;
+  // The clock stands still during the lesson (always 3 stars).
+  const elapsed = tutRan ? 0 : state.finishedAt ? (state.finishedAt - state.startedAt) / 1000 : 0;
 
   // The level as played right now: removed blocks are gone from its shelves.
   const playLevel = useMemo<Level | undefined>(
@@ -849,7 +927,8 @@ export default function Game({ levelId }: { levelId: string }) {
       const stars = computeStars(level, state.moves, elapsed);
       const prev = loadProgress().levels[level.id];
       setCoinsEarned(rewardLevel(prev?.completed ? prev.stars : null, stars));
-      recordLevelResult(
+      // A replayed lesson (clock frozen at 0:00) keeps the level's real best time.
+      if (!(tutRan && prev?.completed)) recordLevelResult(
         level.id,
         {
           stars,
@@ -862,7 +941,7 @@ export default function Game({ levelId }: { levelId: string }) {
       // Milestones reached (Library, themes, free power-ups and coins).
       setRewards(claimMilestones());
     }
-  }, [state.status, level, state.moves, elapsed]);
+  }, [state.status, level, state.moves, elapsed, tutRan]);
 
   const heldBook = useMemo<BookData | null>(() => {
     if (!state.heldId) return null;
@@ -891,7 +970,6 @@ export default function Game({ levelId }: { levelId: string }) {
     return null;
   }, [tapMode, prefs.tapPreview, heldBook, dragging, state.status, state.heldRotated, state.shelves, state.placed]);
   // While a shelved book is moved, only the drag preview shows (no automatic size preview).
-  const shownHover = state.lifted ? hoverCell : (hoverCell ?? sizePreview);
   const liftedRef = useRef(false);
   /** True while a moved book is carried over the Remaining books column. */
   const [overTray, setOverTray] = useState(false);
@@ -986,7 +1064,15 @@ export default function Game({ levelId }: { levelId: string }) {
     const start = { x: e.clientX, y: e.clientY };
     // Where the book sat and where it was pressed, for a jump-free pick-up.
     const rect = bookEl.getBoundingClientRect();
-    const top0 = scrollEl?.scrollTop ?? 0;
+    // The column scrolls up/down; the row along the table scrolls sideways.
+    const row = scrollEl?.dataset.row === "1";
+    const pos0 = (row ? scrollEl?.scrollLeft : scrollEl?.scrollTop) ?? 0;
+    const setPos = (v: number) => {
+      if (!scrollEl) return;
+      if (row) scrollEl.scrollLeft = v;
+      else scrollEl.scrollTop = v;
+    };
+    const canScroll = !!scrollEl && (row ? scrollEl.scrollWidth > scrollEl.clientWidth + 1 : scrollEl.scrollHeight > scrollEl.clientHeight + 1);
     const pid = e.pointerId;
     let mode: "pending" | "scroll" | "done" = "pending";
     const end = () => {
@@ -999,23 +1085,26 @@ export default function Game({ levelId }: { levelId: string }) {
       if (ev.pointerId !== pid || mode === "done") return;
       const dx = ev.clientX - start.x;
       const dy = ev.clientY - start.y;
+      // Along the list (scrolls it) and across it (towards the shelves).
+      const along = row ? dx : dy;
+      const across = row ? dy : dx;
       if (mode === "scroll") {
         // A swipe that turns towards the shelves becomes a drag after all.
-        if (!tapMode && Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 0.6) {
-          if (scrollEl) scrollEl.scrollTop = top0;
+        if (!tapMode && Math.abs(across) > 36 && Math.abs(across) > Math.abs(along) * 0.6) {
+          setPos(pos0);
           end();
           beginDragStable(bookId, true, ev.clientX, ev.clientY, rect, start);
           return;
         }
-        if (scrollEl) scrollEl.scrollTop = top0 - dy;
+        setPos(pos0 - along);
         return;
       }
       if (Math.hypot(dx, dy) < 8) return;
-      // Only a clearly up/down swipe scrolls; anything slanted carries the book.
-      const vertical = Math.abs(dy) > Math.abs(dx) * 2;
-      if (vertical && scrollEl && scrollEl.scrollHeight > scrollEl.clientHeight + 1) {
+      // Only a swipe clearly along the list scrolls; anything slanted carries the book.
+      const scrollSwipe = Math.abs(along) > Math.abs(across) * 2;
+      if (scrollSwipe && canScroll) {
         mode = "scroll";
-        scrollEl.scrollTop = top0 - dy;
+        setPos(pos0 - along);
       } else if (!tapMode) {
         end();
         beginDragStable(bookId, true, ev.clientX, ev.clientY, rect, start);
@@ -1119,9 +1208,48 @@ export default function Game({ levelId }: { levelId: string }) {
     };
   };
 
+  /** The lesson's current book: where it goes (its spot in the level's solution). */
+  const tutSpot: TutorialSpot | null = (() => {
+    if (tutStep?.kind !== "place" || !level) return null;
+    const sol = level.solution?.find((p) => p.id === tutStep.bookId);
+    const book = level.books.find((b) => b.id === tutStep.bookId);
+    if (!sol || !book) return null;
+    const d = getBookDims(book, sol.rotated);
+    return { shelfId: sol.shelfId, x: sol.x, y: sol.y, w: d.w, h: d.h };
+  })();
+  /**
+   * The lesson's book dropped (top-left cell x, y; size in cells / layers)
+   * touching its glowing spot: where to shelve it. Anything else: null.
+   */
+  const tutSnap = (shelfId: string, x: number, y: number, size: { w: number; h: number }) => {
+    if (!tutSpot || !heldBook || tutStep?.kind !== "place" || heldBook.id !== tutStep.bookId) return null;
+    if (shelfId !== tutSpot.shelfId) return null;
+    const touches = x < tutSpot.x + tutSpot.w && x + size.w > tutSpot.x && y < tutSpot.y + tutSpot.h && y + size.h > tutSpot.y;
+    return touches ? { shelfId, x: tutSpot.x, y: tutSpot.y } : null;
+  };
+  const tutRefuse = () => {
+    const name = tutStep?.kind === "place" ? level?.books.find((b) => b.id === tutStep.bookId)?.title : null;
+    setTutNote(
+      heldBook && tutStep?.kind === "place" && heldBook.id !== tutStep.bookId
+        ? `Let's shelve ${name ?? "the highlighted book"} first.`
+        : "Not quite: drop it on the glowing spot.",
+    );
+  };
+
   const tryPlaceFromPointer = (clientX: number, clientY: number) => {
     if (!playLevel) return false;
     const target = probeTopLeftCell(clientX, clientY);
+    if (tutStep) {
+      const snap = target && heldBook ? tutSnap(target.shelfId, target.x, target.y, getBookDims(heldBook, state.heldRotated)) : null;
+      if (snap) {
+        dispatch({ type: "place", shelfId: snap.shelfId, x: snap.x, y: snap.y, level: playLevel });
+        audio.place();
+        return true;
+      }
+      tutRefuse();
+      audio.invalid();
+      return false;
+    }
     // Checked here: the reducer may run later, so it can't report back in time.
     const shelf = state.shelves.find((s) => s.id === target?.shelfId);
     const ok =
@@ -1271,6 +1399,19 @@ export default function Game({ levelId }: { levelId: string }) {
   const onPlace = useStable((shelfId: string, cx: number, cy: number) => {
   // A book being moved is only ever dragged, never tapped into place.
   if (state.lifted) return;
+  if (tutStep) {
+    // The lesson: a tap anywhere on the glowing spot shelves the book there.
+    const snap = heldBook ? tutSnap(shelfId, cx, cy, { w: 1, h: 1 }) : null;
+    if (snap) {
+      dispatch({ type: "place", shelfId: snap.shelfId, x: snap.x, y: snap.y, level: playLevel! });
+      audio.place();
+    } else if (heldBook) {
+      tutRefuse();
+      audio.invalid();
+    }
+    setHoverCell(null);
+    return;
+  }
   // Checked here, not read back from the reducer: React may run the
   // reducer later, so its result isn't known yet at this point.
   const { x, y, ok } = spotFor(shelfId, cx, cy);
@@ -1320,7 +1461,11 @@ export default function Game({ levelId }: { levelId: string }) {
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: i * 0.08 }}
-        style={{ contain: "layout style" }}
+        // Fenced off (layout, style and paint): a placed book only re-lays
+        // out and repaints its own cupboard, not the page. The 40px of
+        // padding (cancelled by the margin) keeps the cupboard's shadow and
+        // trim inside the fence; that ring lets taps through (index.css).
+        style={{ contain: "layout style paint", padding: 40, margin: -40 }}
         data-shelf-layer
       >
         <Shelf
@@ -1329,9 +1474,10 @@ export default function Game({ levelId }: { levelId: string }) {
           cellSize={cellSize}
           heldBook={heldBook}
           heldRotated={state.heldRotated}
-          // Only the cupboard under the finger needs the hover cell, so the
-          // others skip re-rendering while a book is dragged across.
-          hoverCell={shownHover?.shelfId === shelf.id ? shownHover : null}
+          hoverStore={hoverStore}
+          sizePreview={sizePreview?.shelfId === shelf.id ? sizePreview : null}
+          lifted={!!state.lifted}
+          dragging={dragging}
           justPlacedId={state.lastPlacedId ?? null}
           tool={state.tool}
           hints={hints}
@@ -1374,6 +1520,7 @@ export default function Game({ levelId }: { levelId: string }) {
   const trayEl = (vertical: boolean) => (
     <BookTray
       vertical={vertical}
+      row={!vertical}
       books={state.pending}
       hintNumbers={hintNumbers}
       heldBookId={state.heldId}
@@ -1417,7 +1564,7 @@ export default function Game({ levelId }: { levelId: string }) {
           startedAt={state.startedAt}
           finishedAt={state.finishedAt}
           // Stands still while paused, or while asked about another level.
-          frozenAt={pausedAt ?? (conflict ? state.startedAt : null)}
+          frozenAt={pausedAt ?? (conflict || tutRan ? state.startedAt : null)}
           onPause={() => {
             audio.click();
             pause();
@@ -1442,7 +1589,7 @@ export default function Game({ levelId }: { levelId: string }) {
         )}
 
         <main
-          className={`flex-1 min-h-0 w-full flex gap-4 pt-3 ${trayLeft ? "flex-row-reverse" : "flex-row"}`}
+          className={`flex-1 min-h-0 w-full flex pt-3 ${trayBottom ? "flex-col gap-1" : trayLeft ? "flex-row-reverse gap-4" : "flex-row gap-4"}`}
           style={{ paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }}
           onClick={() => {
             // The click that ends a tap / drag on a book isn't a cancel.
@@ -1473,11 +1620,14 @@ export default function Game({ levelId }: { levelId: string }) {
           </div>
 
           {/* Remaining books: a column beside the shelves (left by default,
-              right after the quote sign; or on the right, before the lamp) */}
+              right after the quote sign; or on the right, before the lamp),
+              or a row laid along the table under the shelves */}
           <div
             className="shrink-0 min-h-0 flex flex-col rounded-2xl transition-shadow"
             style={{
-              width: TRAY_COLUMN_W,
+              width: trayBottom ? "100%" : TRAY_COLUMN_W,
+              // Books leaving the list only re-lay out this column.
+              contain: "layout style",
               boxShadow: dragging && state.lifted
                 ? overTray
                   ? "0 0 0 3px hsl(42 90% 60%), 0 0 24px hsl(42 95% 60% / .6)"
@@ -1486,7 +1636,7 @@ export default function Game({ levelId }: { levelId: string }) {
             }}
             data-testid="tray-column"
           >
-            {trayEl(true)}
+            {trayEl(!trayBottom)}
           </div>
         </main>
       </div>
@@ -1497,7 +1647,8 @@ export default function Game({ levelId }: { levelId: string }) {
         // Lit while a book picked up with Move is still being carried.
         tool={state.lifted ? "move" : state.tool}
         thinking={thinking}
-        disabled={state.status !== "playing"}
+        // Not during the lesson: it shelves the books in a set order.
+        disabled={state.status !== "playing" || !!tutStep}
         onHint={onHint}
         onTool={onTool}
         onAd={adsAvailable() ? () => offerPowerUp("hint", false) : undefined}
@@ -1516,14 +1667,16 @@ export default function Game({ levelId }: { levelId: string }) {
             transform: ghostTransform(pointerPos.x, pointerPos.y, grabRef.current.fx * ghostSize.w, grabRef.current.fy * ghostSize.h),
             willChange: "transform",
             opacity: 0.92,
-            filter: "drop-shadow(0 8px 16px rgba(0,0,0,.6))",
           }}
         >
-          {/* Grows from its tray size to its shelf size around the grabbed point */}
+          {/* Grows from its tray size to its shelf size around the grabbed point.
+              Its shadow is a plain box shadow, drawn once: a blur filter here
+              was recomputed by the phone's GPU on every frame of the drag. */}
           <div
             className="ghost-grow"
             style={
               {
+                boxShadow: "0 8px 16px rgba(0,0,0,.6)",
                 transformOrigin: `${grabRef.current.fx * 100}% ${grabRef.current.fy * 100}%`,
                 "--ghost-from": grabRef.current.startScale,
               } as React.CSSProperties
@@ -1536,6 +1689,41 @@ export default function Game({ levelId }: { levelId: string }) {
             />
           </div>
         </div>
+      )}
+
+      {/* First-time lesson (lib/tutorial.ts), hidden while a card is open over the board. */}
+      {tutStep && state.status === "playing" && !paused && !magicOpen && !outOf && !conflict && (
+        <TutorialGuide
+          step={tutStep}
+          stepNo={tutIdx!}
+          total={TUTORIAL_STEPS.length}
+          spot={tutSpot}
+          note={tutNote}
+          onNext={() => {
+            audio.click();
+            setTutIdx((i) => (i === null ? null : i + 1 < TUTORIAL_STEPS.length ? i + 1 : null));
+          }}
+          onSkip={() => {
+            audio.click();
+            setTutorialDone();
+            setTutIdx(null);
+            setTutNote(null);
+          }}
+        />
+      )}
+      {tip && !tutStep && state.status === "playing" && !paused && !magicOpen && !outOf && !conflict && (
+        <TutorialGuide
+          key={tip.id}
+          step={{ kind: "info", title: tip.title, text: tip.text, target: tip.target, button: "Got it" }}
+          stepNo={0}
+          total={1}
+          spot={null}
+          note={null}
+          onNext={closeTip}
+        />
+      )}
+      {tutFinish && state.status === "won" && (
+        <TutorialFinish title={TUTORIAL_FINISH.title} text={TUTORIAL_FINISH.text} onDone={() => setTutFinish(false)} />
       )}
 
       {state.status !== "playing" && (
@@ -1613,29 +1801,24 @@ export default function Game({ levelId }: { levelId: string }) {
           >
             <RefreshCw className="w-5 h-5 mr-2" /> Restart level
           </Button>
+          {/* The Magical Book floats in the card's corner; tap it to skip the level. */}
           <button
             type="button"
-            className="relative w-full h-14 rounded-md flex items-center gap-3 px-3 text-left transition-transform hover:scale-[1.02] active:scale-[.98]"
-            style={{
-              border: "1.5px solid #f2c14e",
-              background: "linear-gradient(160deg, hsl(272 50% 22%), hsl(258 50% 10%))",
-              boxShadow: "0 0 16px hsl(275 85% 60% / .4), inset 0 1px 0 #fff3c4",
-            }}
+            className="absolute -top-7 -right-6 mb-float transition-transform hover:scale-110 active:scale-95"
+            style={{ filter: "drop-shadow(0 6px 10px rgba(0,0,0,.55))" }}
+            aria-label={`Magical Book: skip this level (${magicCount} owned)`}
+            title="Magical Book: skip this level"
             onClick={() => {
               audio.bookOpen();
               setMagicOpen(true);
             }}
             data-testid="button-pause-magic"
           >
-            <MagicBookArt size={40} animated={false} />
-            <span className="flex-1 min-w-0">
-              <span className="block font-serif text-lg leading-tight magic-gold-text">Magical Book</span>
-              <span className="block text-xs text-violet-100/80">Skip this level</span>
-            </span>
+            <MagicBookArt size={64} animated={false} />
             <span
-              className="shrink-0 rounded-full px-2 min-w-[28px] h-7 flex items-center justify-center font-bold text-sm tabular-nums"
-              style={{ background: "linear-gradient(180deg, #fbe39a, #c98f2c)", color: "#2a1200" }}
-              aria-label={`${magicCount} owned`}
+              className="absolute -bottom-1 -left-1 rounded-full px-1.5 min-w-[24px] h-6 flex items-center justify-center font-bold text-xs tabular-nums"
+              style={{ background: "linear-gradient(180deg, #fbe39a, #c98f2c)", color: "#2a1200", boxShadow: "0 1px 3px rgba(0,0,0,.5)" }}
+              aria-hidden
             >
               {magicCount}
             </span>
@@ -1710,8 +1893,7 @@ export default function Game({ levelId }: { levelId: string }) {
       {conflict && (
         <GameDialog title="Unfinished level" testId="unfinished-dialog">
           <p className="font-serif text-center">
-            You left <span className="text-primary">Level {conflict.levelId}</span>
-            {levels.find((l) => l.id === conflict.levelId) ? ` (${levels.find((l) => l.id === conflict.levelId)!.name})` : ""} unfinished.
+            You left <span className="text-primary">Level {conflict.levelId}</span> unfinished.
             Continue it, or abandon it to play this level?
           </p>
           <Button

@@ -18,7 +18,7 @@
  * Tip: run localStorage.setItem("book-stacker-show-zones", "1") and reload to
  * see every touch area outlined in blue while adjusting them.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { BooksMeter } from "@/components/BooksMeter";
 import { DailyRewardModal } from "@/components/DailyReward";
@@ -30,8 +30,10 @@ import { levels } from "@/game/levels";
 import { FEATURE_LEVEL, useUnlocks } from "@/lib/unlocks";
 import { audio } from "@/lib/audio";
 import { adBookStandIn, adsAvailable, useAdBookSlot } from "@/lib/ads";
+import { MENU_POINTER, TUTORIAL_LEVEL, setTutorialDone, tutorialPending } from "@/lib/tutorial";
+import { MenuPointer } from "@/components/Tutorial";
 
-/** The painting: public/menu_room_day.png (the first version is kept as menu_room_day_v1.png). */
+/** The painting: public/menu_room_day.png, the original with softer lighting (made with ElevenLabs; the original bright one is menu_room_day_bright.png; the first version is menu_room_day_v1.png). */
 const IMAGE = "menu_room_day.png";
 const IMAGE_W = 1280;
 const IMAGE_H = 720;
@@ -201,6 +203,9 @@ let dailyAutoShown = false;
  * the pages, tilted the same way (skewY, then skewX, around its centre) so it
  * lies on them. The Android app draws a native ad there with the same tilt.
  */
+/** The tablet itself on the table (painting pixels): what the first-time "Tap Play" pointer outlines. */
+const TABLET = { x: 548, y: 490, w: 142, h: 76 };
+
 const AD_PAGES = { x: 1077.5, y: 434.5, w: 150, h: 85 };
 const AD_SKEW = { x: -25.2, y: 8 };
 
@@ -235,6 +240,61 @@ function RoomAdBook({ hidden }: { hidden: boolean }) {
   );
 }
 
+/**
+ * The painting fills the screen, so on screens of another shape than 16:9 its
+ * edges are cut (left/right on taller screens such as tablets, top/bottom on
+ * wider phones). Each area's name is measured and, if it would reach past the
+ * visible part, moved back inside with a margin. Recomputed on every resize,
+ * so it works for any landscape shape. Returns the shift per name (painting px).
+ */
+function useLabelsOnScreen(ready: boolean) {
+  const refs = useRef<Partial<Record<ZoneId, SVGTextElement | null>>>({});
+  const [shift, setShift] = useState<Partial<Record<ZoneId, [number, number]>>>({});
+
+  useLayoutEffect(() => {
+    if (!ready) return undefined;
+    const place = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      // Same sizing as the painting box: the smallest 16:9 box covering the screen.
+      const boxW = Math.max(vw, vh * RATIO);
+      const scale = boxW / IMAGE_W; // screen px per painting px
+      const halfW = vw / 2 / scale;
+      const halfH = vh / 2 / scale;
+      const view = { x0: IMAGE_W / 2 - halfW, x1: IMAGE_W / 2 + halfW, y0: IMAGE_H / 2 - halfH, y1: IMAGE_H / 2 + halfH };
+      // Margin from the screen's edges: 16 screen px (at least 2% of the width).
+      const m = Math.max(16, vw * 0.02) / scale;
+      const next: Partial<Record<ZoneId, [number, number]>> = {};
+      for (const z of ZONES) {
+        const el = refs.current[z.id];
+        if (!el) continue;
+        let w = 0;
+        let h = 0;
+        try {
+          const b = el.getBBox();
+          w = b.width;
+          h = b.height;
+        } catch {
+          continue;
+        }
+        const [x, y] = z.at;
+        const clamp = (v: number, lo: number, hi: number) => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)));
+        const nx = clamp(x, view.x0 + m + w / 2, view.x1 - m - w / 2);
+        const ny = clamp(y, view.y0 + m + h / 2, view.y1 - m - h / 2);
+        if (Math.abs(nx - x) > 0.5 || Math.abs(ny - y) > 0.5) next[z.id] = [nx - x, ny - y];
+      }
+      setShift((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
+    place();
+    // Names are measured again once the menu font has loaded.
+    void document.fonts?.ready.then(place);
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [ready]);
+
+  return { refs, shift };
+}
+
 export default function RoomMenu() {
   const [, setLocation] = useLocation();
   const { isUnlocked } = useUnlocks();
@@ -252,7 +312,8 @@ export default function RoomMenu() {
   })();
 
   useEffect(() => {
-    if (login.canClaim && !dailyAutoShown) {
+    // Not before the first-time lesson: a brand-new player goes there first.
+    if (login.canClaim && !dailyAutoShown && !tutorialPending()) {
       dailyAutoShown = true;
       const t = setTimeout(() => setShowDaily(true), 700);
       return () => clearTimeout(t);
@@ -270,6 +331,10 @@ export default function RoomMenu() {
     audio.tap();
     switch (id) {
       case "continue": {
+        if (lesson) {
+          setLocation(`/play/${TUTORIAL_LEVEL}`);
+          return;
+        }
         const saved = loadSavedGame();
         const next = Math.min(loadProgress().highestUnlocked, levels.length);
         setLocation(`/play/${saved ? saved.levelId : next}`);
@@ -297,6 +362,12 @@ export default function RoomMenu() {
   // Everything (painting, glow, names, buttons) fades in together once the
   // painting has loaded, so the text never shows before the picture.
   const [ready, setReady] = useState(false);
+  const labels = useLabelsOnScreen(ready);
+  // The first-time lesson is still to come: a pointer at the tablet, which says "Play" and opens it.
+  const [lesson, setLesson] = useState(tutorialPending);
+  // A new player (no level finished, nothing in progress) sees "Play" on the tablet, not "Continue".
+  const [newPlayer] = useState(() => !loadSavedGame() && !Object.values(loadProgress().levels).some((l) => l.completed));
+  const nameOf = (z: Zone) => (z.id === "continue" && (newPlayer || lesson) ? "Play" : z.name);
   const imgRef = useCallback((img: HTMLImageElement | null) => {
     if (img?.complete && img.naturalWidth > 0) setReady(true);
   }, []);
@@ -411,6 +482,55 @@ export default function RoomMenu() {
           </svg>
         )}
 
+        {/* The game's name, in its own layer: it floats (a cheap GPU move of
+            this layer only) and a light sweeps across it, without redrawing
+            the area names or the rest of the menu every frame. */}
+        <svg viewBox={`0 0 ${IMAGE_W} ${IMAGE_H}`} preserveAspectRatio="none" className="room-title-float absolute inset-0 w-full h-full pointer-events-none" aria-hidden>
+          <defs>
+            <linearGradient id="label-gold-t" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#fff1c9" />
+              <stop offset="55%" stopColor="#f2c66b" />
+              <stop offset="100%" stopColor="#d99a3c" />
+            </linearGradient>
+            {/* A bright band that sweeps across the title every few seconds. */}
+            <linearGradient id="title-shine" gradientUnits="userSpaceOnUse" x1={TITLE_X - 260} y1="0" x2={TITLE_X - 140} y2="40">
+              <stop offset="0%" stopColor="#fff" stopOpacity="0" />
+              <stop offset="50%" stopColor="#fff" stopOpacity=".4" />
+              <stop offset="100%" stopColor="#fff" stopOpacity="0" />
+              <animateTransform attributeName="gradientTransform" type="translate" values="0 0; 0 0; 420 0" keyTimes="0; .6; 1" dur="4.5s" repeatCount="indefinite" />
+            </linearGradient>
+            <filter id="title-glow" filterUnits="userSpaceOnUse" x={TITLE_X - 230} y={100} width={460} height={190}>
+              <feGaussianBlur stdDeviation="6" in="SourceAlpha" result="b" />
+              <feFlood floodColor="#ffcf7a" floodOpacity=".55" />
+              <feComposite in2="b" operator="in" result="g" />
+              <feMerge>
+                <feMergeNode in="g" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+        {/* The game's name, centred in the window: it floats gently and a
+            light sweeps across it now and then. */}
+        <g data-testid="room-title">
+          <g className="room-title" filter="url(#title-glow)">
+            <text x={TITLE_X} y={165} textAnchor="middle" dominantBaseline="middle">
+              Cozy
+            </text>
+            <text x={TITLE_X} y={228} textAnchor="middle" dominantBaseline="middle">
+              Corner
+            </text>
+          </g>
+          <g className="room-title-shine" fill="url(#title-shine)">
+            <text x={TITLE_X} y={165} textAnchor="middle" dominantBaseline="middle">
+              Cozy
+            </text>
+            <text x={TITLE_X} y={228} textAnchor="middle" dominantBaseline="middle">
+              Corner
+            </text>
+          </g>
+        </g>
+        </svg>
+
         {/* The game's name, on the window, and each area's name in its middle:
             warm gold lettering (the menu's colours) with a soft dark-brown edge. */}
         <svg viewBox={`0 0 ${IMAGE_W} ${IMAGE_H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden>
@@ -425,59 +545,26 @@ export default function RoomMenu() {
               <stop offset="60%" stopColor="#ffe08f" />
               <stop offset="100%" stopColor="#f2b24d" />
             </linearGradient>
-            {/* A bright band that sweeps across the title every few seconds. */}
-            <linearGradient id="title-shine" gradientUnits="userSpaceOnUse" x1={TITLE_X - 260} y1="0" x2={TITLE_X - 140} y2="40">
-              <stop offset="0%" stopColor="#fff" stopOpacity="0" />
-              <stop offset="50%" stopColor="#fff" stopOpacity=".4" />
-              <stop offset="100%" stopColor="#fff" stopOpacity="0" />
-              <animateTransform attributeName="gradientTransform" type="translate" values="0 0; 0 0; 420 0" keyTimes="0; .6; 1" dur="4.5s" repeatCount="indefinite" />
-            </linearGradient>
             {/* A soft shadow under the area names (no outline). */}
             <filter id="label-shadow" filterUnits="userSpaceOnUse" x="0" y="0" width={IMAGE_W} height={IMAGE_H}>
               <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" floodColor="#1a0c03" floodOpacity=".85" />
             </filter>
-            <filter id="title-glow" filterUnits="userSpaceOnUse" x="0" y="0" width={IMAGE_W} height={IMAGE_H}>
-              <feGaussianBlur stdDeviation="6" in="SourceAlpha" result="b" />
-              <feFlood floodColor="#ffcf7a" floodOpacity=".55" />
-              <feComposite in2="b" operator="in" result="g" />
-              <feMerge>
-                <feMergeNode in="g" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
           </defs>
-          {/* The game's name, centred in the window: it floats gently and a
-              light sweeps across it now and then. */}
-          <g className="room-title-float" data-testid="room-title">
-            <g className="room-title" filter="url(#title-glow)">
-              <text x={TITLE_X} y={165} textAnchor="middle" dominantBaseline="middle">
-                Cozy
-              </text>
-              <text x={TITLE_X} y={228} textAnchor="middle" dominantBaseline="middle">
-                Corner
-              </text>
-            </g>
-            <g className="room-title-shine" fill="url(#title-shine)">
-              <text x={TITLE_X} y={165} textAnchor="middle" dominantBaseline="middle">
-                Cozy
-              </text>
-              <text x={TITLE_X} y={228} textAnchor="middle" dominantBaseline="middle">
-                Corner
-              </text>
-            </g>
-          </g>
           {ZONES.map((z) => (
             <text
               key={z.id}
-              x={z.at[0]}
-              y={z.at[1]}
+              ref={(el) => {
+                labels.refs.current[z.id] = el;
+              }}
+              x={z.at[0] + (labels.shift[z.id]?.[0] ?? 0)}
+              y={z.at[1] + (labels.shift[z.id]?.[1] ?? 0)}
               textAnchor="middle"
               dominantBaseline="middle"
               className={`room-label${active === z.id ? " is-active" : ""}`}
               style={z.size ? { fontSize: z.size } : undefined}
               data-testid={`label-${z.id}`}
             >
-              {z.name}
+              {nameOf(z)}
             </text>
           ))}
         </svg>
@@ -486,12 +573,14 @@ export default function RoomMenu() {
 
         {/* Touch targets, on top. */}
         <svg viewBox={`0 0 ${IMAGE_W} ${IMAGE_H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full" role="menu" aria-label="Main menu">
+          {/* Where the tablet is (no touch of its own): the first-time pointer outlines it. */}
+          <rect x={TABLET.x} y={TABLET.y} width={TABLET.w} height={TABLET.h} fill="none" pointerEvents="none" data-testid="menu-tablet" />
           {ZONES.map((z) => (
             <path
               key={z.id}
               d={PATHS[z.id]}
               role="menuitem"
-              aria-label={z.label}
+              aria-label={z.id === "continue" && (newPlayer || lesson) ? "Play — the tablet on the table" : z.label}
               tabIndex={0}
               data-testid={`zone-${z.id}`}
               data-no-click-sound
@@ -530,6 +619,18 @@ export default function RoomMenu() {
         >
           {note}
         </div>
+      )}
+
+      {lesson && ready && (
+        <MenuPointer
+          title={MENU_POINTER.title}
+          text={MENU_POINTER.text}
+          onSkip={() => {
+            audio.click();
+            setTutorialDone();
+            setLesson(false);
+          }}
+        />
       )}
 
       <DailyRewardModal open={showDaily} onClose={() => setShowDaily(false)} onClaimed={() => setRefresh((n) => n + 1)} />

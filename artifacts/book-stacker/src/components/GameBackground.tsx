@@ -11,7 +11,7 @@
  * Everything is sized in `u` (pixels), the scale unit, so the scene keeps its
  * proportions on any screen: 1u = 1% of the screen height, capped by width.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookStack, Candle, HangingSign, Lantern, OpenBook, PottedPlant, SteamingMug, WallLamp, WALL_LAMP } from "./CozyProps";
 import { audio } from "@/lib/audio";
 import { DecorateOverlay, layerOf, placed, useLayout } from "./DecorateMode";
@@ -20,24 +20,12 @@ import type { Quote } from "@/game/quotes";
 import { QuoteOverlay } from "./QuoteOverlay";
 import { isForest, isOcean } from "@/lib/skin";
 import { BirdNest, ConchShell, DeskGlobe, Hedgehog, Lighthouse, ShipInBottle, SleepingCat, SleepyOwl, Teapot } from "./DeskProps";
-import { DESK_PROPS, useDecor, type PropSlot } from "@/lib/decor";
+import { DESK_PROPS, roomPropsFor, setPropShown, useDecor, type PropSlot } from "@/lib/decor";
 import { shelfZones } from "@/lib/shelfZone";
 import { FOREST_LEATHER as FL, FallenLeaves, FernPlant, Fireflies, FireflyJar, ForestWall, QuotePage, Terrarium, Toadstools, WoodenMug } from "./ForestDecor";
 import { BLUE_LEATHER as BL, BlueCandle, BlueLantern, BlueMug, BluePottedPlant, LeafVase, OceanWall, PorcelainPlate } from "./OceanDecor";
 
 /** Props the (temporary) decorate tool can move, in drawing order. */
-const DECOR_ITEMS = [
-  { id: "sign", label: "Sign" },
-  { id: "mythsStack", label: "Myths books" },
-  { id: "plant", label: "Plant" },
-  { id: "lantern", label: "Lantern" },
-  { id: "openBook", label: "Open book" },
-  { id: "lamp", label: "Lamp" },
-  { id: "tallStack", label: "Book stack" },
-  { id: "candle", label: "Candle" },
-  { id: "frontStack", label: "Small stack" },
-  { id: "mug", label: "Mug" },
-];
 /**
  * Where each prop sits, in prop units (p) from the screen edge it belongs to.
  * Each prop is tied to its nearest edge so it keeps its neighbours on any
@@ -189,7 +177,7 @@ function Glow({ x, y, size, color, alpha, flicker = false, fromRight = false, on
   return (
     <div className="absolute inset-0" style={{ opacity: on ? 1 : 0, transition: "opacity 700ms ease", zIndex: z }}>
     <div
-      className={`absolute rounded-full ${flicker ? "cozy-glow" : ""}`}
+      className={`room-glow absolute rounded-full ${flicker ? "cozy-glow" : ""}`}
       style={{
         [fromRight ? "right" : "left"]: x - size / 2,
         bottom: y - size / 2,
@@ -207,10 +195,12 @@ function Glow({ x, y, size, color, alpha, flicker = false, fromRight = false, on
  * `decorating` (Decorations page): the room is shown on its own with the
  * decorate tool open, so players can arrange it; `onDoneDecorating` closes it.
  */
-export function GameBackground({ quote, decorating, onDoneDecorating }: { quote?: Quote; decorating?: boolean; onDoneDecorating?: () => void } = {}) {
+function GameBackgroundImpl({ quote, decorating, onDoneDecorating }: { quote?: Quote; decorating?: boolean; onDoneDecorating?: () => void } = {}) {
   // Desk props the player has unlocked and set out (Decorations).
   const decor = useDecor();
   const deskProps = decor.props;
+  // Room props removed in Decorations → Arrange room aren't drawn (nor their glow).
+  const has = (id: string) => !decor.hidden.includes(id);
   // The sign on the wall opens its quote large, over the game.
   const [reading, setReading] = useState(false);
   const u = useScaleUnit();
@@ -332,7 +322,7 @@ export function GameBackground({ quote, decorating, onDoneDecorating }: { quote?
         style={{
           height: desk,
           background: [
-            ...(ocean || (forest && !lit) ? [] : [`radial-gradient(ellipse 18% 60% at ${lanternFlameLeft} 10%, rgb(${THEME.flame} / .20), transparent 70%)`]),
+            ...(ocean || (forest && !lit) || !has("lantern") ? [] : [`radial-gradient(ellipse 18% 60% at ${lanternFlameLeft} 10%, rgb(${THEME.flame} / .20), transparent 70%)`]),
             `linear-gradient(180deg, ${THEME.deskTop}, ${THEME.deskFront})`,
           ].join(", "),
           boxShadow: "inset 0 1px 0 rgb(255 215 160 / .18), 0 -6px 14px rgba(0,0,0,.25)",
@@ -360,7 +350,7 @@ export function GameBackground({ quote, decorating, onDoneDecorating }: { quote?
           <HangingSign u={p * 0.65} quote={quote} />
         </div>
       )}
-      <div ref={reg("mythsStack")} className="absolute" style={pos("mythsStack")}>
+      {has("mythsStack") && <div ref={reg("mythsStack")} className="absolute" style={pos("mythsStack")}>
         <BookStack
           u={p}
           books={forest ? [
@@ -374,21 +364,21 @@ export function GameBackground({ quote, decorating, onDoneDecorating }: { quote?
             { title: "Myths II", color: "bg-amber-900", pattern: "dots", len: 15.5, thick: 3.3, shift: 0.4 },
           ]}
         />
-      </div>
-      <div ref={reg("plant")} className="absolute" style={pos("plant")}>
+      </div>}
+      {has("plant") && <div ref={reg("plant")} className="absolute" style={pos("plant")}>
         {forest ? <FernPlant u={p} /> : ocean ? <BluePottedPlant u={p} /> : <PottedPlant u={p} />}
-      </div>
-      <div ref={reg("openBook")} className="absolute" style={forest ? { ...pos("openBook"), filter: SHADOW_NEAR } : pos("openBook")}>
+      </div>}
+      {has("openBook") && <div ref={reg("openBook")} className="absolute" style={forest ? { ...pos("openBook"), filter: SHADOW_NEAR } : pos("openBook")}>
         {/* Forest: the glass terrarium stands where the open book lies */}
         {forest ? <Terrarium u={p * 0.75} /> : ocean ? <OpenBook u={p} cover="#0b3560" glow="#cfe5fa" paper="blue" /> : <OpenBook u={p} />}
-      </div>
-      <div ref={reg("candle")} className="absolute" style={pos("candle")}>
+      </div>}
+      {has("candle") && <div ref={reg("candle")} className="absolute" style={pos("candle")}>
         {forest ? <Toadstools u={p} /> : ocean ? <BlueCandle u={p} /> : <Candle u={p} />}
-      </div>
-      <div ref={reg("lantern")} className="absolute" style={pos("lantern")}>
+      </div>}
+      {has("lantern") && <div ref={reg("lantern")} className="absolute" style={pos("lantern")}>
         {forest ? <FireflyJar u={p} on={lit} /> : ocean ? <BlueLantern u={p} /> : <Lantern u={p} />}
-      </div>
-      <div ref={reg("tallStack")} className="absolute" style={pos("tallStack")}>
+      </div>}
+      {has("tallStack") && <div ref={reg("tallStack")} className="absolute" style={pos("tallStack")}>
         <BookStack
           u={p}
           align="right"
@@ -409,8 +399,8 @@ export function GameBackground({ quote, decorating, onDoneDecorating }: { quote?
             { title: "Tales I", color: "bg-blue-900", pattern: "lines", len: 20.5, thick: 3.3, shift: -0.4 },
           ]}
         />
-      </div>
-      <div ref={reg("frontStack")} className="absolute" style={pos("frontStack")}>
+      </div>}
+      {has("frontStack") && <div ref={reg("frontStack")} className="absolute" style={pos("frontStack")}>
         <BookStack
           u={p}
           align="right"
@@ -425,10 +415,10 @@ export function GameBackground({ quote, decorating, onDoneDecorating }: { quote?
             { title: "Herbology", color: "bg-emerald-800", pattern: "lines", len: 16, thick: 3, shift: -0.5 },
           ]}
         />
-      </div>
-      <div ref={reg("mug")} className="absolute" style={pos("mug")}>
+      </div>}
+      {has("mug") && <div ref={reg("mug")} className="absolute" style={pos("mug")}>
         {forest ? <WoodenMug u={p} /> : ocean ? <BlueMug u={p} /> : <SteamingMug u={p} />}
-      </div>
+      </div>}
       {/* Unlockable desk props (Decorations) */}
       {deskProps.map((d) => {
         const Art = PROP_ART[d.id];
@@ -440,15 +430,15 @@ export function GameBackground({ quote, decorating, onDoneDecorating }: { quote?
       })}
       {ocean && (
         <>
-          <div ref={reg("plateBig")} className="absolute" style={{ ...pos("plateBig"), filter: SHADOW_NEAR }}>
+          {has("plateBig") && <div ref={reg("plateBig")} className="absolute" style={{ ...pos("plateBig"), filter: SHADOW_NEAR }}>
             <PorcelainPlate u={p} size={11} />
-          </div>
-          <div ref={reg("plateSmall")} className="absolute" style={{ ...pos("plateSmall"), filter: SHADOW_NEAR }}>
+          </div>}
+          {has("plateSmall") && <div ref={reg("plateSmall")} className="absolute" style={{ ...pos("plateSmall"), filter: SHADOW_NEAR }}>
             <PorcelainPlate u={p} size={7.5} />
-          </div>
-          <div ref={reg("vase")} className="absolute" style={{ ...pos("vase"), filter: SHADOW_NEAR }}>
+          </div>}
+          {has("vase") && <div ref={reg("vase")} className="absolute" style={{ ...pos("vase"), filter: SHADOW_NEAR }}>
             <LeafVase u={p * 0.75} />
-          </div>
+          </div>}
         </>
       )}
 
@@ -459,8 +449,8 @@ export function GameBackground({ quote, decorating, onDoneDecorating }: { quote?
       />
       {/* ...but the lantern and candle keep glowing (classic; Forest: the firefly jar and the fireflies) */}
       {forest && <Fireflies u={u} z={TOP_LAYER + 1} />}
-      {!ocean && <Glow z={TOP_LAYER + 1} on={!forest || lit} fromRight={lanternFlame.fromRight} x={lanternFlame.x} y={lanternFlame.y} size={46 * p} color={THEME.flame} alpha={lit ? 0.55 : 0.75} flicker />}
-      {!ocean && !forest && <Glow z={TOP_LAYER + 1} fromRight={candleFlame.fromRight} x={candleFlame.x} y={candleFlame.y} size={40 * p} color={THEME.flame} alpha={lit ? 0.5 : 0.7} flicker />}
+      {!ocean && has("lantern") && <Glow z={TOP_LAYER + 1} on={!forest || lit} fromRight={lanternFlame.fromRight} x={lanternFlame.x} y={lanternFlame.y} size={46 * p} color={THEME.flame} alpha={lit ? 0.55 : 0.75} flicker />}
+      {!ocean && !forest && has("candle") && <Glow z={TOP_LAYER + 1} fromRight={candleFlame.fromRight} x={candleFlame.x} y={candleFlame.y} size={40 * p} color={THEME.flame} alpha={lit ? 0.5 : 0.7} flicker />}
     </div>
 
     {/* Lamp off also dims the game a little (never blocks it) */}
@@ -508,7 +498,7 @@ export function GameBackground({ quote, decorating, onDoneDecorating }: { quote?
         </button>
       )}
       {/* Forest: tap the firefly jar to switch the light on or off */}
-      {forest && (
+      {forest && has("lantern") && (
         <button
           type="button"
           onClick={toggleLamp}
@@ -544,10 +534,10 @@ export function GameBackground({ quote, decorating, onDoneDecorating }: { quote?
     <DecorateOverlay
       items={[
         // The quote board and the wall lamp stay where they are; everything else can be moved.
-        ...DECOR_ITEMS.filter((i) => i.id !== "sign" && i.id !== "lamp"),
-        ...(ocean ? [{ id: "plateBig", label: "Big plate" }, { id: "plateSmall", label: "Small plate" }, { id: "vase", label: "Leaf vase" }] : []),
+        ...roomPropsFor(decor.theme).filter((i) => has(i.id)),
         ...deskProps.map((d) => ({ id: d.id, label: d.label })),
       ]}
+      onRemove={(id) => setPropShown(id, false)}
       zone={decorating ? shelfZones() : undefined}
       elements={elements}
       get={get}
@@ -562,3 +552,7 @@ export function GameBackground({ quote, decorating, onDoneDecorating }: { quote?
     </>
   );
 }
+
+/** The wall behind a level: never changes while you play, so placing a book
+ *  doesn't rebuild it (that was part of the pause on slow phones). */
+export const GameBackground = memo(GameBackgroundImpl);

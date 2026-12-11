@@ -39,15 +39,23 @@ export function ScrollRail({ target, width = 26 }: { target: RefObject<HTMLDivEl
       th.style.transform = `translateY(${y}px)`;
       track.current.style.opacity = m.max > 0 ? "1" : "0.35";
     };
+    // Measuring reads layout, so it waits for the next frame: measuring
+    // straight after a book is placed forced a full page layout mid-update
+    // (the pause on placing, on slow phones).
+    let frame = 0;
+    const soon = () => {
+      if (!frame) frame = requestAnimationFrame(() => ((frame = 0), sync()));
+    };
     sync();
-    el.addEventListener("scroll", sync, { passive: true });
-    const ro = new ResizeObserver(sync);
+    el.addEventListener("scroll", soon, { passive: true });
+    const ro = new ResizeObserver(soon);
     ro.observe(el);
     // Books added / removed change how far the list scrolls.
-    const mo = new MutationObserver(sync);
+    const mo = new MutationObserver(soon);
     mo.observe(el, { childList: true });
     return () => {
-      el.removeEventListener("scroll", sync);
+      cancelAnimationFrame(frame);
+      el.removeEventListener("scroll", soon);
       ro.disconnect();
       mo.disconnect();
     };

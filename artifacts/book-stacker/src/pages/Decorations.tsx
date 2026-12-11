@@ -13,16 +13,26 @@ import { ArrowLeft, Check, Lock, Move, Paintbrush } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { GameBackground } from "@/components/GameBackground";
-import { Shelf } from "@/components/Shelf";
+import { Shelf, createHoverStore } from "@/components/Shelf";
+
+/** The preview cupboard never has a book carried over it. */
+const NO_HOVER = createHoverStore();
 import { levels } from "@/game/levels";
 import { LAYERS } from "@/game/gameLogic";
 import type { PlacedBook } from "@/game/types";
-import { usePageSkin } from "@/lib/skin";
+import { SKINS, applySkin, skinAvailable, usePageSkin, type Skin } from "@/lib/skin";
+import { loadProgress, updateSettings } from "@/lib/storage";
+import { FEATURE_LEVEL } from "@/lib/unlocks";
+
+/** Level that unlocks a theme (Classic is always open). */
+const skinLevel = (skin: Skin) => (skin === "ocean" ? FEATURE_LEVEL["skin-ocean"] : FEATURE_LEVEL["skin-forest"]);
 import { shelfArea } from "@/lib/shelfZone";
 import { viewWidth } from "@/lib/viewport";
+import { panelCard, panelClass } from "@/lib/panelLook";
 import {
   CABINET_STYLES,
   DESK_PROPS,
+  roomPropsFor,
   propAvailable,
   propLevel,
   setCabinetStyle,
@@ -35,7 +45,6 @@ import {
 import { audio } from "@/lib/audio";
 import { MIN_VIEW_H, MIN_VIEW_W } from "@/lib/viewport";
 
-const THEME_NAMES = { classic: "Classic Wood", ocean: "Ocean Blue", forest: "Forest Green" } as const;
 
 /**
  * The sample bookcase, filled with its level's solution: the largest cupboard
@@ -68,6 +77,24 @@ export default function Decorations() {
   const theme = decor.theme;
   const [arranging, setArranging] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // Room props removed in Arrange room show under Desk props; one placed back
+  // stays in the list until you leave, so its switch doesn't vanish under your finger.
+  const [placedBack, setPlacedBack] = useState<string[]>([]);
+  // The colour theme (moved here from Settings): it also picks which styles and props show below.
+  const [skin, setSkinState] = useState<Skin>(() => loadProgress().settings.skin);
+  const [themeNote, setThemeNote] = useState<string | null>(null);
+  const pickSkin = (s: Skin) => {
+    audio.click();
+    if (!skinAvailable(s)) {
+      setThemeNote(`Finish level ${skinLevel(s)} to unlock this theme.`);
+      return;
+    }
+    setThemeNote(null);
+    setNote(null);
+    updateSettings({ skin: s });
+    applySkin(s); // restyles the room, the bookcase and the lists below right away
+    setSkinState(s);
+  };
   const sample = useSampleShelf();
   // The sample bookcase stands where the game puts shelves: centred in its shelf area.
   const shelfZone = shelfArea();
@@ -123,7 +150,9 @@ export default function Decorations() {
             cellSize={sampleCell}
             heldBook={null}
             heldRotated={false}
-            hoverCell={null}
+            hoverStore={NO_HOVER}
+            sizePreview={null}
+            lifted={false}
             onCellEnter={noop}
             onCellLeave={noop}
             onPlace={noop}
@@ -144,23 +173,63 @@ export default function Decorations() {
 
           {/* Choices panel */}
           <div
-            className="absolute z-30 right-3 top-3 bottom-3 w-[min(320px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-amber-200/25 bg-stone-950/85 backdrop-blur p-4 text-amber-50 shadow-2xl"
+            className={`absolute z-30 right-3 top-3 bottom-3 w-[min(320px,calc(100vw-24px))] overflow-y-auto rounded-2xl border-2 p-4 text-foreground ${panelClass()}`}
+            style={panelCard()}
             data-testid="decorations-panel"
           >
-            <h1 className="font-display text-2xl text-amber-200 flex items-center gap-2">
+            <h1 className="font-display text-2xl text-primary flex items-center gap-2">
               <Paintbrush className="w-5 h-5" /> Decorations
             </h1>
-            <p className="text-xs text-amber-50/70 mb-1">Make the reading room yours. Changes show in every level.</p>
-            <p className="text-xs text-amber-50/70 mb-4" data-testid="decor-theme">
-              Theme: <span className="text-amber-200">{THEME_NAMES[theme]}</span>. Each theme has its own styles and props; change theme in
-              Settings.
+            <p className="text-xs text-foreground/75 mb-1">Make the reading room yours. Changes show in every level.</p>
+
+            <h2 className="font-serif text-lg text-primary mt-3 mb-1">Colour theme</h2>
+            <p className="text-xs text-foreground/75 mb-2" data-testid="decor-theme">
+              Changes the whole game&apos;s look. Each theme has its own bookcase styles and desk props.
             </p>
+            <div className="grid grid-cols-3 gap-2 mb-1">
+              {SKINS.map((s) => {
+                const locked = !skinAvailable(s.id);
+                const active = skin === s.id && !locked;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => pickSkin(s.id)}
+                    aria-pressed={active}
+                    aria-disabled={locked}
+                    data-testid={`button-skin-${s.id}`}
+                    className={`rounded-md border p-1.5 text-left transition-colors ${active ? "border-primary ring-2 ring-primary/40" : "border-primary/25 hover:border-primary/60"}`}
+                  >
+                    <div className="flex h-6 overflow-hidden rounded-sm" style={locked ? { filter: "grayscale(.85) brightness(.6)" } : undefined}>
+                      {s.swatches.map((c) => (
+                        <span key={c} className="flex-1" style={{ background: c }} />
+                      ))}
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-1 font-serif text-xs">
+                      <span className="truncate">{s.label}</span>
+                      {active && <Check className="w-3.5 h-3.5 shrink-0 text-primary" />}
+                      {locked && (
+                        <span className="flex shrink-0 items-center gap-0.5 text-[10px] text-foreground/60 font-sans">
+                          <Lock className="w-3 h-3" /> {skinLevel(s.id)}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            {themeNote && (
+              <p className="text-xs text-foreground/75 mb-2" data-testid="skin-locked-notice">
+                {themeNote}
+              </p>
+            )}
+            <div className="mb-4" />
 
             <Button className="w-full mb-5" onClick={() => setArranging(true)} data-testid="button-arrange">
               <Move className="w-4 h-4 mr-2" /> Arrange room
             </Button>
 
-            <h2 className="font-serif text-lg text-amber-200 mb-2">Bookcase style</h2>
+            <h2 className="font-serif text-lg text-primary mb-2">Bookcase style</h2>
             <div className="grid grid-cols-2 gap-2 mb-5">
               {CABINET_STYLES[theme].map((s) => {
                 const locked = !styleAvailable(s);
@@ -173,7 +242,7 @@ export default function Decorations() {
                     aria-pressed={active}
                     aria-disabled={locked}
                     data-testid={`style-${s.id}`}
-                    className={`rounded-md border p-2 text-left transition-colors ${active ? "border-amber-300 ring-2 ring-amber-300/40" : "border-amber-200/20 hover:border-amber-200/50"}`}
+                    className={`rounded-md border p-2 text-left transition-colors ${active ? "border-primary ring-2 ring-primary/40" : "border-primary/25 hover:border-primary/60"}`}
                   >
                     <div
                       className="h-8 rounded-sm"
@@ -184,9 +253,9 @@ export default function Decorations() {
                     />
                     <div className="mt-1.5 flex items-center justify-between gap-1 text-sm font-serif">
                       <span className="truncate">{s.label}</span>
-                      {active && <Check className="w-4 h-4 shrink-0 text-amber-300" />}
+                      {active && <Check className="w-4 h-4 shrink-0 text-primary" />}
                       {locked && (
-                        <span className="flex shrink-0 items-center gap-1 text-[11px] text-amber-50/60 font-sans">
+                        <span className="flex shrink-0 items-center gap-1 text-[11px] text-foreground/60 font-sans">
                           <Lock className="w-3 h-3" /> Lv {styleLevel(s)}
                         </span>
                       )}
@@ -196,12 +265,31 @@ export default function Decorations() {
               })}
             </div>
 
-            <h2 className="font-serif text-lg text-amber-200 mb-2">Desk props</h2>
+            <h2 className="font-serif text-lg text-primary mb-2">Desk props</h2>
             <div className="space-y-2 mb-4">
+              {roomPropsFor(theme)
+                .filter((r) => decor.hidden.includes(r.id) || placedBack.includes(r.id))
+                .map((r) => (
+                  <div key={r.id} className="flex items-center justify-between gap-3 rounded-md border border-primary/20 px-3 py-2" data-testid={`prop-${r.id}`}>
+                    <span className="font-serif">
+                      {r.label} <span className="text-[11px] text-foreground/55 font-sans">removed from the room</span>
+                    </span>
+                    <Switch
+                      checked={!decor.hidden.includes(r.id)}
+                      onCheckedChange={(v) => {
+                        setPropShown(r.id, v);
+                        if (v) setPlacedBack((l) => [...new Set([...l, r.id])]);
+                        audio.click();
+                      }}
+                      aria-label={`Place ${r.label} in the room`}
+                      data-testid={`switch-prop-${r.id}`}
+                    />
+                  </div>
+                ))}
               {DESK_PROPS.filter((d) => d.theme === theme).map((d) => {
                 const unlocked = propAvailable(d);
                 return (
-                  <div key={d.id} className="flex items-center justify-between gap-3 rounded-md border border-amber-200/15 px-3 py-2" data-testid={`prop-${d.id}`}>
+                  <div key={d.id} className="flex items-center justify-between gap-3 rounded-md border border-primary/20 px-3 py-2" data-testid={`prop-${d.id}`}>
                     <span className="font-serif">{d.label}</span>
                     {unlocked ? (
                       <Switch
@@ -213,7 +301,7 @@ export default function Decorations() {
                         data-testid={`switch-prop-${d.id}`}
                       />
                     ) : (
-                      <span className="flex items-center gap-1 text-xs text-amber-50/60">
+                      <span className="flex items-center gap-1 text-xs text-foreground/60">
                         <Lock className="w-3.5 h-3.5" /> Finish level {propLevel(d)}
                       </span>
                     )}
@@ -223,7 +311,7 @@ export default function Decorations() {
             </div>
 
             {note && (
-              <p className="text-sm text-amber-100/90" data-testid="decor-note">
+              <p className="text-sm text-foreground/90" data-testid="decor-note">
                 {note}
               </p>
             )}

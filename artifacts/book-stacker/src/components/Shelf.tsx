@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { BookData, PlacedBook, ShelfData } from "@/game/types";
 import {
@@ -23,13 +23,48 @@ const WALL = 4;
 
 type HoverCell = { shelfId: string; x: number; y: number } | null;
 
+/**
+ * Where a carried book is over, kept outside React state: moving across cells
+ * then redraws only the small preview layers below, not the game screen or
+ * the cupboard (that was what slowed dragging down on phones).
+ */
+export type HoverStore = {
+  get: () => HoverCell;
+  set: (next: HoverCell | ((prev: HoverCell) => HoverCell)) => void;
+  subscribe: (fn: () => void) => () => void;
+};
+export function createHoverStore(): HoverStore {
+  let value: HoverCell = null;
+  const subs = new Set<() => void>();
+  return {
+    get: () => value,
+    set: (next) => {
+      const v = typeof next === "function" ? next(value) : next;
+      if (v === value) return;
+      value = v;
+      subs.forEach((f) => f());
+    },
+    subscribe: (fn) => {
+      subs.add(fn);
+      return () => void subs.delete(fn);
+    },
+  };
+}
+
 type Props = {
   shelf: ShelfData;
   placed: PlacedBook[];
   cellSize: number;
   heldBook: BookData | null;
   heldRotated: boolean;
-  hoverCell: HoverCell;
+  /** Live hover/drag position (all cupboards share it). */
+  hoverStore: HoverStore;
+  /** Steady "fits here" outline for a tapped book, on this cupboard (or null). */
+  sizePreview: HoverCell;
+  /** A shelved book is being moved (then only the drag preview shows). */
+  lifted: boolean;
+  /** A book is being dragged: the highlight alone shows the landing spot. */
+  dragging?: boolean;
   justPlacedId?: string | null;
   onCellEnter: (shelfId: string, x: number, y: number) => void;
   onCellLeave: () => void;
@@ -48,7 +83,10 @@ function ShelfImpl({
   cellSize,
   heldBook,
   heldRotated,
-  hoverCell,
+  hoverStore,
+  sizePreview,
+  lifted,
+  dragging = false,
   justPlacedId,
   onCellEnter,
   onCellLeave,
@@ -59,26 +97,13 @@ function ShelfImpl({
   onRemoveBlock,
 }: Props) {
   const removing = tool === "remove";
+  const holdingRef = useRef(false);
+  holdingRef.current = !!heldBook;
   const moving = tool === "move";
   const myHints = hints
     .map((h, i) => ({ ...h, n: i + 1 }))
     .filter((h) => h.shelfId === shelf.id);
   const onShelf = placed.filter((p) => p.shelfId === shelf.id);
-  // Preview where the held book would come to rest in the row it is over.
-  const hover =
-    hoverCell && hoverCell.shelfId === shelf.id
-      ? {
-          x: hoverCell.x,
-          y: heldBook ? settle(shelf, placed, heldBook, heldRotated, hoverCell.x, hoverCell.y) : hoverCell.y,
-        }
-      : null;
-
-  const hoverValid =
-    hover && heldBook
-      ? canPlace(shelf, placed, heldBook, heldRotated, hover.x, hover.y) &&
-        obeysRules(shelf, placed, heldBook, heldRotated, hover.x, hover.y)
-      : false;
-
   const cabinet = !!shelf.compartments;
   // Ocean Blue colour theme: lacquered blue cabinet (see skins.css, OceanCrown, OceanPilaster).
   const ocean = isOcean();
@@ -124,7 +149,9 @@ function ShelfImpl({
   const canDown = scrollable && scroll.top < maxScroll - 1;
   const firstRow = Math.min(rows - viewRows, Math.round(scroll.top / cellSize)) + 1;
   const thumbH = (viewH * viewH) / innerH;
-  const thumbTop = maxScroll > 0 ? (scroll.top / maxScroll) * (viewH - thumbH) : 0;
+  scroll.geom.current = { max: maxScroll, travel: viewH - thumbH };
+  const liveTop = scroll.ref.current?.scrollTop ?? 0;
+  const thumbY = maxScroll > 0 ? (liveTop / maxScroll) * (viewH - thumbH) : 0;
 
   return (
     <div className="relative inline-block" style={{ width: outerW, height: crownH + bodyH + baseH }}>
@@ -219,9 +246,11 @@ function ShelfImpl({
             />
             <div
               className="absolute left-0 right-0 rounded-full"
+              ref={scroll.thumbRef}
               data-testid={`scroll-thumb-${shelf.id}`}
               style={{
-                top: thumbTop,
+                top: 0,
+                transform: `translateY(${thumbY}px)`,
                 height: thumbH,
                 background: ocean ? tint("linear-gradient(180deg, #eef6fd, #78b3e8)") : "linear-gradient(180deg, hsl(42 85% 66%), hsl(34 75% 46%))",
                 boxShadow: ocean ? tint("0 0 6px rgba(120,179,232,.7)") : "0 0 6px hsl(40 90% 60% / .6)",
@@ -455,65 +484,48 @@ function ShelfImpl({
             />
           ))}
 
-        {/* Cell grid */}
-        {Array.from({ length: shelf.height }).map((_, y) =>
-          Array.from({ length: shelf.width }).map((_, x) => {
+        {/* Cell grid: drawn once and left alone while a book is carried (one
+            set of handlers for the whole grid). Only the small highlight
+            below moves, so dragging over a big cupboard stays smooth. */}
+        <div
+          className="absolute left-0 top-0"
+          // Fixed size and contained: changes inside never re-lay out the page.
+          style={{ width: innerW, height: shelf.height * layerPx, cursor: heldBook ? "pointer" : "default", contain: "strict" }}
+          onMouseOver={(e) => {
+            const c = (e.target as HTMLElement).closest<HTMLElement>("[data-cell]");
+            if (!c) return;
+            const x = Number(c.dataset.cx), y = Number(c.dataset.cy);
+            if (heldBook && !isCellBlocked(shelf, x, y)) onCellEnter(shelf.id, x, y);
+            else onCellLeave();
+          }}
+          onMouseLeave={() => onCellLeave()}
+          onClick={(e) => {
+            const c = (e.target as HTMLElement).closest<HTMLElement>("[data-cell]");
+            if (!c) return;
+            e.stopPropagation();
+            const x = Number(c.dataset.cx), y = Number(c.dataset.cy);
             const blocked = isCellBlocked(shelf, x, y);
-            const isHover =
-              hover &&
-              heldBook &&
-              (() => {
-                const { w, h } = getBookDims(heldBook, heldRotated);
-                return (
-                  x >= hover.x &&
-                  x < hover.x + w &&
-                  y >= hover.y &&
-                  y < hover.y + h
-                );
-              })();
-            return (
-              <div
-                key={`${x}-${y}`}
-                data-testid={`cell-${shelf.id}-${x}-${y}`}
-                data-cell="1"
-                data-shelf-id={shelf.id}
-                data-cx={x}
-                data-cy={y}
-                className="absolute"
-                style={{
-                  left: x * cellSize,
-                  top: y * layerPx,
-                  width: cellSize,
-                  height: layerPx,
-                  background: blocked
-                    ? cabinet
-                      ? "transparent"
-                      : ocean
-                      ? tint("repeating-linear-gradient(45deg, #061830, #061830 4px, #0b2a50 4px, #0b2a50 8px)")
-                      : "repeating-linear-gradient(45deg, hsl(20 25% 8%), hsl(20 25% 8%) 4px, hsl(20 25% 12%) 4px, hsl(20 25% 12%) 8px)"
-                    : isHover
-                    ? hoverValid
-                      ? "radial-gradient(hsl(140 55% 45% / 0.45), hsl(140 55% 30% / 0.25))"
-                      : "radial-gradient(hsl(0 65% 45% / 0.45), hsl(0 65% 30% / 0.25))"
-                    : "transparent",
-                  cursor: heldBook && !blocked ? "pointer" : "default",
-                  transition: "background-color 120ms ease",
-                }}
-                onMouseEnter={() => heldBook && !blocked && onCellEnter(shelf.id, x, y)}
-                onMouseLeave={() => onCellLeave()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (removing && blocked) {
-                    onRemoveBlock?.(shelf.id, x, y);
-                    return;
-                  }
-                  if (!heldBook || blocked) return;
-                  onPlace(shelf.id, x, y);
-                }}
-              />
-            );
-          }),
-        )}
+            if (removing && blocked) {
+              onRemoveBlock?.(shelf.id, x, y);
+              return;
+            }
+            if (!heldBook || blocked) return;
+            onPlace(shelf.id, x, y);
+          }}
+        >
+          <CellGrid
+            shelf={shelf}
+            cellSize={cellSize}
+            layerPx={layerPx}
+            blockedBg={
+              cabinet
+                ? "transparent"
+                : ocean
+                ? tint("repeating-linear-gradient(45deg, #061830, #061830 4px, #0b2a50 4px, #0b2a50 8px)")
+                : "repeating-linear-gradient(45deg, hsl(20 25% 8%), hsl(20 25% 8%) 4px, hsl(20 25% 12%) 4px, hsl(20 25% 12%) 8px)"
+            }
+          />
+        </div>
 
         {/* Placed books */}
         {onShelf.map((p) => {
@@ -527,7 +539,7 @@ function ShelfImpl({
               rotated={p.rotated}
               cellSize={cellSize}
               moving={moving}
-              holding={!!heldBook}
+              holdingRef={holdingRef}
               justPlaced={p.book.id === justPlacedId}
               insL={ins?.l}
               insR={ins?.r}
@@ -608,25 +620,9 @@ function ShelfImpl({
         })}
 
         {/* Hover ghost preview */}
-        {hover && heldBook && (
-          <div
-            className="absolute pointer-events-none z-20"
-            style={{
-              left: hover.x * cellSize,
-              top: hover.y * layerPx,
-            }}
-          >
-            <Book
-              book={heldBook}
-              rotated={heldRotated}
-              cellSize={cellSize}
-              rowLayer={hover.y % LAYERS}
-              insets={insetsAt(heldBook, heldRotated, hover.x, hover.y)}
-              ghost
-              invalid={!hoverValid}
-            />
-          </div>
-        )}
+        <HoverLayer part="cells" store={hoverStore} sizePreview={sizePreview} lifted={lifted} shelf={shelf} placed={placed} heldBook={heldBook} heldRotated={heldRotated} cellSize={cellSize} insetsAt={insetsAt} />
+        {/* The held book itself, faded, where it would land (while dragging too). */}
+        <HoverLayer part="ghost" store={hoverStore} sizePreview={sizePreview} lifted={lifted} shelf={shelf} placed={placed} heldBook={heldBook} heldRotated={heldRotated} cellSize={cellSize} insetsAt={insetsAt} />
       </div>
       </div>
     </div>
@@ -641,16 +637,30 @@ function ShelfImpl({
  */
 function useShelfScroll(enabled: boolean, holding: boolean, cellSize: number) {
   const ref = useRef<HTMLDivElement>(null);
+  // The scroll bar's thumb follows the scroll directly (no re-render). The
+  // cupboard itself only re-renders when what it shows changes (which rows,
+  // whether the up/down arrows show): re-rendering every book on each scroll
+  // step made scrolling stutter on slow phones.
+  const thumbRef = useRef<HTMLDivElement>(null);
+  const geom = useRef({ max: 0, travel: 0 });
   const [top, setTop] = useState(0);
 
-  const onScroll = useCallback(() => {
-    if (ref.current) setTop(ref.current.scrollTop);
-  }, []);
+  const sync = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const t = el.scrollTop;
+    const { max, travel } = geom.current;
+    if (thumbRef.current) thumbRef.current.style.transform = `translateY(${max > 0 ? (t / max) * travel : 0}px)`;
+    // Whole rows only, plus the exact ends (for the arrows).
+    const q = t <= 1 ? 0 : t >= max - 1 ? max : Math.min(max - 2, Math.max(2, Math.round(t / cellSize) * cellSize));
+    setTop(q);
+  }, [cellSize]);
+  const onScroll = sync;
 
   // Re-read the position when the cell size changes (window resize).
   useLayoutEffect(() => {
-    if (ref.current) setTop(ref.current.scrollTop);
-  }, [cellSize, enabled]);
+    sync();
+  }, [sync, enabled]);
 
   const by = useCallback((dy: number) => {
     ref.current?.scrollBy({ top: dy, behavior: "smooth" });
@@ -790,7 +800,7 @@ function useShelfScroll(enabled: boolean, holding: boolean, cellSize: number) {
     if (ref.current) ref.current.style.scrollSnapType = "";
   }, []);
 
-  return { ref, top, onScroll, by, railDown, railMove, railUp };
+  return { ref, top, onScroll, by, railDown, railMove, railUp, thumbRef, geom };
 }
 
 /** Re-renders only when its own props change (see Game's stable handlers). */
@@ -801,6 +811,142 @@ export const Shelf = memo(ShelfImpl);
  * book across the cupboard (which redraws the cupboard's hover preview) does
  * not redraw every book already shelved.
  */
+/** The drop preview on one cupboard: the cell highlight (under the books)
+ *  or the see-through book (over them). Follows the hover store by itself. */
+function HoverLayer({
+  part,
+  store,
+  sizePreview,
+  lifted,
+  shelf,
+  placed,
+  heldBook,
+  heldRotated,
+  cellSize,
+  insetsAt,
+}: {
+  part: "cells" | "ghost";
+  store: HoverStore;
+  sizePreview: HoverCell;
+  lifted: boolean;
+  shelf: ShelfData;
+  placed: PlacedBook[];
+  heldBook: BookData | null;
+  heldRotated: boolean;
+  cellSize: number;
+  insetsAt: (book: BookData, rotated: boolean, x: number, y: number) => BookInsets | undefined;
+}) {
+  const live = useSyncExternalStore(store.subscribe, store.get);
+  const shown = lifted ? live : (live ?? sizePreview);
+  const layerPx = cellSize / LAYERS;
+  if (!heldBook || !shown || shown.shelfId !== shelf.id) {
+    // The highlight's GPU layer stays when nothing is shown (invisible), so
+    // picking up and dropping a book doesn't add and remove a layer, which
+    // made slow phones redraw the whole cupboard each time.
+    return part === "cells" ? (
+      <div
+        className="absolute pointer-events-none z-20"
+        aria-hidden
+        style={{ left: 0, top: 0, width: cellSize, height: layerPx, opacity: 0, transform: "translate3d(0,0,0)", willChange: "transform" }}
+      />
+    ) : null;
+  }
+  // Where the held book would come to rest in the row it is over.
+  const x = shown.x;
+  const y = settle(shelf, placed, heldBook, heldRotated, shown.x, shown.y);
+  const valid =
+    canPlace(shelf, placed, heldBook, heldRotated, x, y) && obeysRules(shelf, placed, heldBook, heldRotated, x, y);
+  if (part === "cells") {
+    const { w, h } = getBookDims(heldBook, heldRotated);
+    return (
+      <div
+        className="absolute pointer-events-none z-20"
+        data-testid="drop-highlight"
+        style={{
+          // Above the books (it is see-through: a free spot looks the same,
+          // a blocked one tints what's in the way) on its own GPU layer, so
+          // following the finger repaints nothing in the cupboard.
+          left: 0,
+          top: 0,
+          transform: `translate3d(${x * cellSize}px, ${y * layerPx}px, 0)`,
+          willChange: "transform",
+          width: w * cellSize,
+          height: h * layerPx,
+          // The same soft glow in every cell it covers.
+          backgroundImage: valid
+            ? "radial-gradient(hsl(140 55% 45% / 0.45), hsl(140 55% 30% / 0.25))"
+            : "radial-gradient(hsl(0 65% 45% / 0.45), hsl(0 65% 30% / 0.25))",
+          backgroundSize: `${cellSize}px ${layerPx}px`,
+        }}
+      />
+    );
+  }
+  return (
+    // Above everything else in the cupboard, so its own GPU layer moves
+    // without repainting the wood or regrouping books. Only the position and
+    // the fade change from cell to cell; the book drawing is kept (memo), so
+    // dragging over the cupboard stays light on slow phones.
+    <div
+      className="absolute pointer-events-none z-20"
+      data-testid="drop-ghost"
+      style={{
+        left: 0,
+        top: 0,
+        transform: `translate3d(${x * cellSize}px, ${y * layerPx}px, 0)`,
+        willChange: "transform, opacity",
+        // Clearly see-through: the green / red glow underneath still shows.
+        opacity: valid ? 0.78 : 0.45,
+      }}
+    >
+      <GhostBook book={heldBook} rotated={heldRotated} cellSize={cellSize} rowLayer={y % LAYERS} />
+    </div>
+  );
+}
+
+/** The held book as drawn in the drop preview: same colours, pattern and border art. */
+const GhostBook = memo(function GhostBook({ book, rotated, cellSize, rowLayer }: { book: BookData; rotated: boolean; cellSize: number; rowLayer: number }) {
+  return <Book book={book} rotated={rotated} cellSize={cellSize} rowLayer={rowLayer} className="pointer-events-none" />;
+});
+
+/** The shelf's cells: invisible tap targets (blocked ones patterned). Only
+ *  re-drawn when the cupboard itself or its size changes. */
+const CellGrid = memo(function CellGrid({
+  shelf,
+  cellSize,
+  layerPx,
+  blockedBg,
+}: {
+  shelf: ShelfData;
+  cellSize: number;
+  layerPx: number;
+  blockedBg: string;
+}) {
+  const cells = [];
+  for (let y = 0; y < shelf.height; y++)
+    for (let x = 0; x < shelf.width; x++) {
+      const blocked = isCellBlocked(shelf, x, y);
+      cells.push(
+        <div
+          key={`${x}-${y}`}
+          data-testid={`cell-${shelf.id}-${x}-${y}`}
+          data-cell="1"
+          data-shelf-id={shelf.id}
+          data-cx={x}
+          data-cy={y}
+          className="absolute"
+          style={{
+            left: x * cellSize,
+            top: y * layerPx,
+            width: cellSize,
+            height: layerPx,
+            background: blocked ? blockedBg : undefined,
+          }}
+        />,
+      );
+    }
+  return <>{cells}</>;
+});
+
 const ShelfBook = memo(function ShelfBook({
   book,
   x,
@@ -808,7 +954,7 @@ const ShelfBook = memo(function ShelfBook({
   rotated,
   cellSize,
   moving,
-  holding,
+  holdingRef,
   justPlaced,
   insL,
   insR,
@@ -822,7 +968,8 @@ const ShelfBook = memo(function ShelfBook({
   rotated: boolean;
   cellSize: number;
   moving: boolean;
-  holding: boolean;
+  /** Whether a book is in hand (read on tap, so picking one up redraws no books). */
+  holdingRef: { current: boolean };
   justPlaced: boolean;
   insL?: number;
   insR?: number;
@@ -848,7 +995,7 @@ const ShelfBook = memo(function ShelfBook({
         insets={insets}
         justPlaced={justPlaced}
         onPointerDown={(e) => {
-          if (!holding) {
+          if (!holdingRef.current) {
             e.stopPropagation();
             onPickUpPlaced(book.id, e);
           }

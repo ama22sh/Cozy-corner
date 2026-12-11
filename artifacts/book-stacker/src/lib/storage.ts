@@ -20,11 +20,11 @@ export type ProgressState = {
     sound: boolean;
     /** Background music on/off, which track, and the two volume sliders (0–1). */
     music: boolean;
-    musicTrack: "coffee" | "reading";
+    musicTrack: "coffee" | "cozy" | "fog";
     musicVolume: number;
     sfxVolume: number;
-    /** Side of the screen the "Remaining books" column sits on. */
-    traySide: "left" | "right";
+    /** Where the remaining books go: a column on the left or right, or a row along the table under the shelves. */
+    traySide: "left" | "right" | "bottom";
     /** Side of the "Remaining books" column its scrollbar sits on. */
     trayRailSide: "left" | "right";
     /** How books go on shelves: drag them, or tap a book then tap a spot. */
@@ -56,6 +56,12 @@ function withoutTheme(s: ProgressState["settings"] & { theme?: unknown }): Progr
   return rest;
 }
 
+/** A saved music track that is no longer in the game (e.g. the old "reading") goes back to the first one. */
+const MUSIC_IDS = ["coffee", "cozy", "fog"] as const;
+function knownTrack<T extends { musicTrack: string }>(settings: T): T {
+  return (MUSIC_IDS as readonly string[]).includes(settings.musicTrack) ? settings : { ...settings, musicTrack: "coffee" };
+}
+
 export function loadProgress(): ProgressState {
   try {
     const raw = localStorage.getItem(KEY);
@@ -65,12 +71,12 @@ export function loadProgress(): ProgressState {
     return {
       ...DEFAULT,
       ...parsed,
-      settings: withoutTheme({
+      settings: knownTrack(withoutTheme({
         ...DEFAULT.settings,
         // Older saves had one "sound" switch for everything: music follows it.
         music: parsed.settings?.sound ?? true,
         ...(parsed.settings || {}),
-      }),
+      })),
       levels: { ...(parsed.levels || {}) },
     };
   } catch {

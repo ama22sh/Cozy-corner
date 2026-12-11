@@ -5,7 +5,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
-import Title from "@/pages/Title";
 import LevelSelect from "@/pages/LevelSelect";
 import Game from "@/pages/Game";
 import HowToPlay from "@/pages/HowToPlay";
@@ -20,13 +19,12 @@ import Shop from "@/pages/Shop";
 import RoomMenu from "@/pages/RoomMenu";
 import Welcome from "@/pages/Welcome";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import { PageCover, afterPaint, covered, useCoveredLocation } from "@/components/PageCover";
 import { finishWelcome, needsWelcome } from "@/lib/welcome";
 import { loadProgress } from "@/lib/storage";
 import { audio } from "@/lib/audio";
 import { TimeProvider } from "@/lib/TimeContext";
-import { WindowToggle } from "@/components/WindowToggle";
 import { ServerNotices } from "@/components/ServerNotices";
-import { CozyRoom } from "@/components/CozyRoom";
 import { GAME_DESIGN, MENU_DESIGN, installAppScale, setDesignSize } from "@/lib/appScale";
 import { RotatePrompt, useLandscapeLock } from "@/components/RotatePrompt";
 
@@ -40,28 +38,26 @@ function ScaleForRoute() {
   const [location] = useLocation();
   useLayoutEffect(() => {
     // Decorations shows the game room, so it gets the game's layout too (same prop and shelf positions).
-    setDesignSize(location.startsWith("/play/") || location.startsWith("/decorations") ? GAME_DESIGN : MENU_DESIGN);
+    const size = location.startsWith("/play/") || location.startsWith("/decorations") ? GAME_DESIGN : MENU_DESIGN;
+    // Pages opened behind the loading cover switch size once the cover is on
+    // screen: switching straight away re-laid out the page being left and
+    // froze the tap on slow phones before the cover could show.
+    if (!covered(location)) {
+      setDesignSize(size);
+      return;
+    }
+    let alive = true;
+    afterPaint(() => alive && setDesignSize(size));
+    return () => {
+      alive = false;
+    };
   }, [location]);
   return null;
 }
 
-/** Painted background + window toggle — only on the home/title screen. */
-function HomeLayer() {
-  const [location] = useLocation();
-  if (location !== "/") return null;
-  // The room menu paints its own room; only the classic menu uses this one.
-  if (!loadProgress().settings.classicMenu) return null;
-  return (
-    <>
-      <CozyRoom />
-      <WindowToggle />
-    </>
-  );
-}
-
-/** Home: the painted room menu, or the classic button menu (Settings → Home screen). */
+/** Home: the painted room menu. */
 function Home() {
-  return loadProgress().settings.classicMenu ? <Title /> : <RoomMenu />;
+  return <RoomMenu />;
 }
 
 /**
@@ -93,8 +89,13 @@ function Gate({ children }: { children: ReactNode }) {
 const queryClient = new QueryClient();
 
 function Router() {
+  // Opening a level or Decorations shows a short loading cover while the
+  // page is built underneath (components/PageCover.tsx).
+  const [shown, cover] = useCoveredLocation();
   return (
-    <Switch>
+    <>
+    <PageCover cover={cover} />
+    <Switch location={shown}>
       <Route path="/" component={Home} />
       <Route path="/modes" component={ModeSelect} />
       <Route path="/levels" component={LevelSelect} />
@@ -118,6 +119,7 @@ function Router() {
       </Route>
       <Route component={NotFound} />
     </Switch>
+    </>
   );
 }
 
@@ -187,7 +189,6 @@ function App() {
           >
             <ScaleForRoute />
             <Gate>
-              <HomeLayer />
               <Router />
             </Gate>
           </WouterRouter>

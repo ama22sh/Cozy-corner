@@ -1,7 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
-import { motion } from "framer-motion";
-import { ArrowLeft, Lock, Star, Clock, Play, Gift } from "lucide-react";
+import { ArrowLeft, Lock, Play, Gift } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BooksMeter } from "@/components/BooksMeter";
 import { levels } from "@/game/levels";
@@ -21,7 +20,7 @@ const OCEAN_COVER: [string, string] = ["#2c6aa6", "#0b3560"];
  */
 const LOOK = {
   classic: {
-    star: "fill-amber-400 text-amber-400 drop-shadow",
+    star: "text-amber-400",
     ring: "ring-amber-300",
     glow: "0 0 22px rgba(251,191,36,.45), 0 8px 18px rgba(0,0,0,.45)",
     pages: "bg-amber-50/30",
@@ -34,7 +33,7 @@ const LOOK = {
     ribbon: "bg-red-700",
   },
   ocean: {
-    star: "fill-sky-100 text-sky-100 drop-shadow",
+    star: "text-sky-100",
     ring: "ring-sky-200",
     glow: "0 0 22px rgba(120,179,232,.6), 0 8px 18px rgba(0,8,24,.5)",
     pages: "bg-sky-50/50",
@@ -60,14 +59,21 @@ function fmtTime(sec: number) {
   return `${Math.floor(sec / 60)}:${(Math.floor(sec) % 60).toString().padStart(2, "0")}`;
 }
 
-function Stars({ value, size = "w-3.5 h-3.5" }: { value: number; size?: string }) {
+/** Three stars as plain text (the list shows ~240 of them: icons and
+ *  shadow filters for each made opening the page stutter on phones). */
+function Stars({ value }: { value: number }) {
+  const on = look().star;
   return (
-    <div className="flex gap-0.5">
+    <div className="flex gap-0.5 text-[15px] leading-none" aria-label={`${value} of 3 stars`}>
       {[1, 2, 3].map((i) => (
-        <Star
+        <span
           key={i}
-          className={`${size} ${i <= value ? look().star : "text-white/20"}`}
-        />
+          aria-hidden
+          className={i <= value ? on : "text-white/20"}
+          style={i <= value ? { textShadow: "0 1px 2px rgba(0,0,0,.55)" } : undefined}
+        >
+          ★
+        </span>
       ))}
     </div>
   );
@@ -105,11 +111,8 @@ function LevelCover({
   const [light, dark] = isOcean() ? (OCEAN_COVER.map(tint) as [string, string]) : COVER;
   return (
     <Link href={`/play/${lvl.id}`}>
-      <motion.button
-        whileHover={{ y: -6, rotate: -1.5 }}
-        whileTap={{ scale: 0.96 }}
-        transition={{ type: "spring", stiffness: 400, damping: 22 }}
-        className={`group relative w-full aspect-[3/4] rounded-r-md rounded-l-sm overflow-hidden text-left ${
+      <button
+        className={`level-cover group relative w-full aspect-[3/4] rounded-r-md rounded-l-sm overflow-hidden text-left ${
           current ? `ring-2 ${L.ring} ring-offset-2 ring-offset-background` : ""
         }`}
         style={{
@@ -173,7 +176,7 @@ function LevelCover({
         )}
         {/* sheen */}
         <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/0 to-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
-      </motion.button>
+      </button>
     </Link>
   );
 }
@@ -188,6 +191,19 @@ export default function LevelSelect() {
   // The level to play next: the first one not yet completed.
   const currentId = levels.find((l) => !progress.levels[l.id]?.completed)?.id ?? null;
   const completed = levels.filter((l) => progress.levels[l.id]?.completed).length;
+
+  // Building all the covers at once froze slow phones for a moment. The
+  // first rows and the ones around your level are built straight away; the
+  // rest fill in a few per frame (same-size placeholders until then).
+  const curIdx = Math.max(0, levels.findIndex((l) => l.id === currentId));
+  const nearNow = (i: number) => i < 15 || Math.abs(i - curIdx) <= 10;
+  const [builtUpTo, setBuiltUpTo] = useState(0);
+  const allBuilt = builtUpTo >= levels.length;
+  useEffect(() => {
+    if (allBuilt) return;
+    const t = setTimeout(() => setBuiltUpTo((n) => n + 12), builtUpTo === 0 ? 150 : 16);
+    return () => clearTimeout(t);
+  }, [builtUpTo, allBuilt]);
 
   // Open the page scrolled to the level you're up to.
   useEffect(() => {
@@ -227,21 +243,23 @@ export default function LevelSelect() {
             const locked = !UNLOCK_ALL_LEVELS && lvl.id > progress.highestUnlocked;
             const current = lvl.id === currentId;
             return (
-              <motion.div
+              <div
                 key={lvl.id}
                 ref={current ? currentRef : undefined}
-                initial={{ opacity: 0, y: 12 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: "80px" }}
-                transition={{ delay: (i % 6) * 0.03 }}
+                className="level-slot"
+                style={{ animationDelay: `${(i % 6) * 30}ms` }}
               >
-                <LevelCover
-                  lvl={lvl}
-                  result={progress.levels[lvl.id]}
-                  locked={locked}
-                  current={current}
-                />
-              </motion.div>
+                {nearNow(i) || i < builtUpTo ? (
+                  <LevelCover
+                    lvl={lvl}
+                    result={progress.levels[lvl.id]}
+                    locked={locked}
+                    current={current}
+                  />
+                ) : (
+                  <div className="aspect-[3/4]" />
+                )}
+              </div>
             );
           })}
         </div>

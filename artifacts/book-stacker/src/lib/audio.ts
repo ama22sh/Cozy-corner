@@ -25,9 +25,11 @@ const MUSIC_FADE_OUT = 4;
 
 const BASE = (import.meta.env.BASE_URL ?? "/").replace(/\/?$/, "/");
 /** The two background tracks the player chooses between in Settings. */
+/** Background music: royalty-free tracks from Pixabay (Pixabay Content License). */
 export const MUSIC_TRACKS = {
-  coffee: { label: "Coffee Shop Jazz", file: "audio/music/coffee-shop-jazz.mp3" },
-  reading: { label: "Reading Room Jazz", file: "audio/music/reading-jazz.mp3" },
+  coffee: { label: "Coffee Shop Jazz", file: "audio/music/coffee-shop-jazz-pixabay.mp3" },
+  cozy: { label: "Cozy Coffee", file: "audio/music/cozy-coffee.mp3" },
+  fog: { label: "Jazz Piano Fog", file: "audio/music/jazz-piano-fog.mp3" },
 } as const;
 export type MusicTrack = keyof typeof MUSIC_TRACKS;
 /** Volume sliders sit at this by default; it gives the levels above. */

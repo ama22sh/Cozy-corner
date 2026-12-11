@@ -796,14 +796,31 @@ html, body {
 }
 
 /* Daily reward calendar: today's tile gently pulses. */
-@keyframes daily-today-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(252, 211, 77, .55); transform: scale(1); }
-  50% { box-shadow: 0 0 14px 3px rgba(252, 211, 77, .55); transform: scale(1.06); }
+/* Today's tile: grows a little and its glow fades in and out. The glow is
+   drawn once (::after) and only its opacity changes, so nothing is repainted
+   while the pop-up is open (an animated blurred shadow repainted every frame). */
+@keyframes daily-today-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@keyframes daily-today-glow { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+.daily-today { animation: daily-today-pulse 1.6s ease-in-out infinite; z-index: 1; will-change: transform; }
+.daily-today::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 14px 3px rgba(252, 211, 77, .55);
+  pointer-events: none;
+  animation: daily-today-glow 1.6s ease-in-out infinite;
+  will-change: opacity;
 }
-.daily-today { animation: daily-today-pulse 1.6s ease-in-out infinite; z-index: 1; }
+@keyframes daily-card-in {
+  0% { transform: translateY(20px) scale(.9); }
+  70% { transform: translateY(-2px) scale(1.015); }
+  100% { transform: none; }
+}
+.daily-card-in { animation: daily-card-in 380ms cubic-bezier(.2,.8,.3,1) both; }
 @keyframes daily-dot-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.35); } }
 .daily-dot { animation: daily-dot-pulse 1.2s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .daily-today, .daily-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .daily-today, .daily-today::after, .daily-dot, .daily-card-in { animation: none; } }
 
 /* Premium shop look: dark ebony panels, thin champagne-gold hairlines, no bright fills. */
 .premium-card {
@@ -886,9 +903,10 @@ html, body {
 /* Room menu glow (pages/RoomMenu.tsx): the idle glow layer breathes as one
    (only its opacity animates, so it stays smooth on phones); a touched object's
    bright glow fades in. */
-.room-glow { opacity: .65; }
+/* Faint and steady (no breathing): just a hint of where each area is. */
+.room-glow { opacity: .25; }
 /* Every object's glow slowly rises to touch strength and settles back. */
-.room-glow-loop { opacity: 0; will-change: opacity; animation: room-glow-loop 9s ease-in-out infinite; }
+.room-glow-loop { display: none; }
 @keyframes room-glow-loop { 0%, 100% { opacity: 0; } 50% { opacity: .32; } }
 .room-glow-active { will-change: opacity; animation: room-glow-in 260ms ease-out both; }
 @keyframes room-glow-in { from { opacity: 0; } to { opacity: 1; } }
@@ -911,14 +929,14 @@ html, body {
 }
 .room-label.is-active { fill: hsl(40 90% 72%); }
 /* The title floats gently; a copy with a moving white band adds the shine. */
-.room-title-float { animation: room-title-float 5s ease-in-out infinite; }
+.room-title-float { will-change: transform; animation: room-title-float 5s ease-in-out infinite; }
 @keyframes room-title-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 .room-title-shine { font-family: var(--app-font-display); font-size: 60px; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .room-title-float { animation: none; } .room-title-shine { display: none; } }
 .room-title {
   font-family: var(--app-font-display);
   font-size: 60px;
-  fill: url(#label-gold);
+  fill: url(#label-gold-t);
   stroke: rgba(60, 30, 8, .85);
   stroke-width: 6px;
   stroke-linejoin: round;
@@ -940,13 +958,163 @@ html, body {
   filter: drop-shadow(1px 0 0 #3c1e08) drop-shadow(-1px 0 0 #3c1e08) drop-shadow(0 1px 0 #3c1e08)
     drop-shadow(0 -1px 0 #3c1e08) drop-shadow(0 0 14px rgba(255, 207, 122, 0.45));
 }
+/* The shine slides as its own layer (transform), so the graphics chip keeps
+   it moving even while the game is busy building the next screen. (Moving
+   the background itself repainted every frame and froze on slow phones.) */
 .loading-fill {
-  background: linear-gradient(90deg, #d99a3c, #f2c66b 50%, #fff1c9 60%, #f2c66b 70%, #d99a3c);
-  background-size: 200% 100%;
-  animation: loading-shimmer 1.4s linear infinite;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(90deg, #d99a3c, #f2c66b 50%, #d99a3c);
   transition: width 120ms linear;
 }
-@keyframes loading-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.loading-fill::after {
+  content: "";
+  position: absolute;
+  top: 0; bottom: 0; left: 0;
+  width: 200%;
+  background: linear-gradient(90deg, transparent 30%, rgba(255,241,201,.85) 45%, transparent 60%);
+  animation: loading-shimmer 1.4s linear infinite;
+  will-change: transform;
+}
+@keyframes loading-shimmer { from { transform: translateX(-60%); } to { transform: translateX(10%); } }
+/* Loading screens: the emblem's inner animations repaint on the main thread
+   (frozen while a screen is being built); it floats as a whole instead. */
+.logo-still * { animation: none !important; }
+.logo-still { animation: logo-float 2.6s ease-in-out infinite; will-change: transform; }
+@keyframes logo-float { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-7px) rotate(2deg); } }
 .loading-line { display: inline-block; animation: loading-line 900ms ease-out both; }
 @keyframes loading-line { from { opacity: 0; transform: translateY(4px); } 20%, 85% { opacity: 1; transform: none; } to { opacity: 0.2; } }
-@media (prefers-reduced-motion: reduce) { .loading-fill, .loading-line { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .loading-fill::after, .loading-line, .logo-still { animation: none; } }
+
+/* ───────────── Smooth frame rate on phones ─────────────
+   Frosted-glass blur (backdrop-filter) is recalculated every frame whenever
+   anything moves behind it (dust, glows, the dragged book), which is very
+   costly on phones. Touch screens get plain tinted panels instead. */
+@media (pointer: coarse) {
+  *, *::before, *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+/* No style rules may depend on body attributes or classes that change during
+   play (e.g. body[data-carrying]): changing one restyles the whole page,
+   which paused slow phones on every pick-up and drop. */
+
+/* Level list (pages/LevelSelect.tsx): plain CSS instead of an animation
+   controller per cover. Covers far off screen are skipped until scrolled near. */
+.level-slot {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+  animation: level-slot-in 320ms ease-out backwards;
+}
+@keyframes level-slot-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.level-cover { transition: transform 220ms cubic-bezier(.34,1.56,.64,1); }
+@media (hover: hover) { .level-cover:hover { transform: translateY(-6px) rotate(-1.5deg); } }
+.level-cover:active { transform: scale(.96); }
+@media (prefers-reduced-motion: reduce) { .level-slot { animation: none; } }
+/* The cupboard's fenced box (pages/Game.tsx) has a 40px see-through ring
+   around it for its shadow: taps there go to whatever is underneath. */
+[data-shelf-layer] { pointer-events: none; }
+[data-shelf-layer] > * { pointer-events: auto; }
+
+/* ---------------------------------------------------------------------------
+ * Phones: placing a book redraws part of the cupboard and the book list, and
+ * old phones were slow to draw soft blurred shadows and blended light there
+ * (100-300 ms frames). Same look, drawn the cheap way:
+ *   - compartment shadows as edge gradients instead of blurred inset shadows,
+ *   - the lamp glows as plain see-through light instead of "screen" blending,
+ *   - no text shadows on the book list's labels.
+ * ------------------------------------------------------------------------- */
+@media (pointer: coarse) {
+  /* Three plain gradients (shadow from the top, shadow at the sides, warm
+     base) instead of seven layers with repeating plank patterns: redrawing
+     the cupboard (after a drop, while scrolling) was very slow on old phones. */
+  .shelf-back {
+    box-shadow: none;
+    background-image:
+      linear-gradient(180deg, rgba(0,0,0,.62), rgba(0,0,0,.22) 14px, transparent 26px),
+      linear-gradient(90deg, rgba(0,0,0,.45), transparent 16px, transparent calc(100% - 16px), rgba(0,0,0,.45)),
+      linear-gradient(180deg, hsl(25 58% 24%), hsl(21 52% 16%) 45%, hsl(18 50% 11%));
+  }
+  /* The boards keep their colour and edge light, without the grain pattern. */
+  .shelf-wood {
+    background-image: linear-gradient(180deg, hsl(27 66% 42%), hsl(23 64% 30%) 55%, hsl(19 60% 20%));
+  }
+  .room-glow { mix-blend-mode: normal !important; opacity: .3; }
+  [data-testid="tray-column"] * { text-shadow: none !important; }
+}
+
+/* Phones: no placed-book effect (the "pop" made slow phones redraw much of
+   the cupboard twice per placement). */
+@media (pointer: coarse) {
+  .book-pop { animation: none; }
+}
+
+/* Phones: the book list and the cupboard's wood panels, drawn the cheap way
+   (no repeating stripe patterns, no blurred inner shadows). The list redraws
+   each time a book leaves it and the books below move up. */
+@media (pointer: coarse) {
+  .tray-panel {
+    background: linear-gradient(180deg, hsl(24 45% 28%), hsl(20 42% 19%) 55%, hsl(18 40% 13%)) !important;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.5), inset 0 2px 0 hsl(36 75% 62% / 0.5), inset 0 -3px 0 rgba(0,0,0,.35) !important;
+  }
+  .tray-well {
+    background:
+      linear-gradient(180deg, rgba(0,0,0,.55), transparent 16px),
+      linear-gradient(180deg, hsl(24 42% 20%), hsl(20 38% 12%)) !important;
+    box-shadow: inset 0 0 0 1px hsl(30 45% 35% / 0.35) !important;
+  }
+  .shelf-wood {
+    box-shadow: inset 0 2px 0 hsl(36 75% 62% / 0.6), inset 0 -3px 0 rgba(0,0,0,.35);
+  }
+}
+
+/* Phones: scrolling the cupboard or the book list redrew everything in view
+   on every step, and books moving up in the list after a drop redrew the
+   whole list. The scroll boxes now scroll an already-drawn picture, and each
+   stack in the list is its own small picture that just slides into place. */
+@media (pointer: coarse) {
+  .shelf-scroll, .tray-scroll { will-change: scroll-position; }
+  [data-tray-item] { will-change: transform; }
+}
+
+/* Phones: the reward icons' glow filters left out on the daily tiles. */
+@media (pointer: coarse) {
+  [data-testid="daily-reward-grid"] * { filter: none !important; }
+}
+
+/* Loading cover (components/PageCover.tsx): the emblem fills its box, which
+   is sized to the screen height so it doesn't change size mid-load. */
+.cover-logo svg { width: 100%; height: auto; display: block; }
+
+/* ── First-time tutorial (components/Tutorial.tsx) ── */
+.tut-ring { stroke: hsl(var(--primary)); stroke-width: 3; filter: drop-shadow(0 0 8px hsl(var(--primary) / .7)); }
+.tut-spot {
+  stroke: #ffd56a; stroke-width: 3.5; stroke-dasharray: 10 7;
+  filter: drop-shadow(0 0 10px rgba(255, 205, 90, .85));
+  animation: tut-spot 1.4s ease-in-out infinite;
+}
+@keyframes tut-spot { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+/* The finger slides from the book to its spot, then fades and starts again. */
+.tut-finger {
+  color: #fff6dc;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,.8));
+  will-change: transform, opacity;
+  animation: tut-finger 2.2s ease-in-out infinite;
+}
+@keyframes tut-finger {
+  0% { transform: translate(var(--fx), var(--fy)) scale(1); opacity: 0; }
+  12% { transform: translate(var(--fx), var(--fy)) scale(.88); opacity: 1; }
+  70% { transform: translate(var(--tx), var(--ty)) scale(.88); opacity: 1; }
+  85% { transform: translate(var(--tx), var(--ty)) scale(1); opacity: 0; }
+  100% { transform: translate(var(--tx), var(--ty)) scale(1); opacity: 0; }
+}
+.tut-bubble { animation: tut-bubble-in .28s ease-out both; }
+@keyframes tut-bubble-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.tut-bubble.-translate-x-1\/2 { animation-name: tut-bubble-in-centred; }
+@keyframes tut-bubble-in-centred { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .tut-finger, .tut-spot, .tut-bubble { animation: none; } .tut-finger { opacity: 1; transform: translate(var(--tx), var(--ty)); } }
+/* The finger tapping on the Play tablet (main menu, before the lesson). */
+.tut-tap { color: #fff6dc; filter: drop-shadow(0 2px 4px rgba(0,0,0,.8)); will-change: transform; animation: tut-tap 1.3s ease-in-out infinite; }
+@keyframes tut-tap { 0%, 100% { transform: translate(-30%, -10%) scale(1); } 45% { transform: translate(-30%, -10%) scale(.82); } }
+@media (prefers-reduced-motion: reduce) { .tut-tap { animation: none; transform: translate(-30%, -10%); } }

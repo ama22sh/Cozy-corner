@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 
 type Particle = {
   left: number;
@@ -10,7 +10,10 @@ type Particle = {
   opacity: number;
 };
 
-export function AmbientDust({ count = 28 }: { count?: number }) {
+/** Phones get fewer motes: each one is its own moving layer. */
+const TOUCH = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+
+export const AmbientDust = memo(function AmbientDust({ count = TOUCH ? 10 : 28 }: { count?: number }) {
   const particles = useMemo<Particle[]>(() => {
     const out: Particle[] = [];
     for (let i = 0; i < count; i++) {
@@ -45,10 +48,10 @@ export function AmbientDust({ count = 28 }: { count?: number }) {
             animationDelay: `${p.delay}s`,
             animationDuration: `${p.duration}s`,
             ["--drift" as string]: `${p.drift}px`,
-            boxShadow: "0 0 4px rgba(255, 220, 150, .6)",
+            ...(TOUCH ? {} : { boxShadow: "0 0 4px rgba(255, 220, 150, .6)" }),
           }}
         />
       ))}
     </div>
   );
-}
+});

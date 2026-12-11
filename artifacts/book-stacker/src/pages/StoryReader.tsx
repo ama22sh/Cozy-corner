@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, ChevronLeft, ChevronRight, Coins } from "lucide-react";
@@ -12,6 +12,7 @@ import {
 } from "@/lib/economy";
 import { audio } from "@/lib/audio";
 import { FlipBook, type FlipBookHandle, type Spread } from "@/components/FlipBook";
+import { PAGE_INNER, PAGE_OUTER, Page, paginate, type PageData } from "@/pages/BookReader";
 
 export default function StoryReader({ id }: { id: string }) {
   const [, setLocation] = useLocation();
@@ -21,19 +22,45 @@ export default function StoryReader({ id }: { id: string }) {
   const flip = useRef<FlipBookHandle>(null);
   const [reward, setReward] = useState<number | null>(null);
 
+  /*
+   * Pages are filled to the bottom: the story's paragraphs are laid out by
+   * measuring a hidden page (the same layout as the Library books), and laid
+   * out again when the book changes size or the font loads.
+   */
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [pages, setPages] = useState<PageData[]>([]);
+  const [layoutKey, setLayoutKey] = useState(0);
+  useLayoutEffect(() => {
+    const box = measureRef.current;
+    if (!story || !box || box.clientHeight < 40) return;
+    setPages(paginate(box, { title: story.title, paragraphs: story.pages }));
+  }, [story, layoutKey, opened]);
+  useEffect(() => {
+    const box = measureRef.current;
+    if (!box) return undefined;
+    let t: ReturnType<typeof setTimeout>;
+    let size = `${box.clientWidth}x${box.clientHeight}`;
+    const ro = new ResizeObserver(() => {
+      const now = `${box.clientWidth}x${box.clientHeight}`;
+      if (now === size) return;
+      size = now;
+      clearTimeout(t);
+      t = setTimeout(() => setLayoutKey((k) => k + 1), 150);
+    });
+    ro.observe(box);
+    document.fonts?.ready.then(() => setLayoutKey((k) => k + 1));
+    return () => {
+      ro.disconnect();
+      clearTimeout(t);
+    };
+  }, [story]);
+
   // Pair pages into spreads of 2 for the book layout
   const spreads = useMemo(() => {
-    if (!story) return [];
-    const out: { left: string; right: string | null; index: number }[] = [];
-    for (let i = 0; i < story.pages.length; i += 2) {
-      out.push({
-        left: story.pages[i],
-        right: story.pages[i + 1] ?? null,
-        index: i,
-      });
-    }
+    const out: { left: PageData; right: PageData | null; index: number }[] = [];
+    for (let i = 0; i < pages.length; i += 2) out.push({ left: pages[i], right: pages[i + 1] ?? null, index: i });
     return out;
-  }, [story]);
+  }, [pages]);
 
   // Open animation + sound
   useEffect(() => {
@@ -54,12 +81,12 @@ export default function StoryReader({ id }: { id: string }) {
     if (!story) return;
     const e = loadEconomy();
     const saved = e.storyPage[story.id] ?? 0;
-    setPageIdx(Math.min(Math.floor(saved / 2), spreads.length - 1));
+    setPageIdx(Math.max(0, Math.min(Math.floor(saved / 2), spreads.length - 1)));
   }, [story, spreads.length]);
 
   // Persist page + reward on last spread
   useEffect(() => {
-    if (!story) return;
+    if (!story || !spreads.length) return;
     setStoryPage(story.id, pageIdx * 2);
     if (pageIdx === spreads.length - 1 && spreads.length > 0) {
       const e = markRead(story.id, story.reward);
@@ -92,9 +119,9 @@ export default function StoryReader({ id }: { id: string }) {
     (i: number): Spread => {
       const sp = spreads[i];
       return {
-        left: sp ? <Page text={sp.left} pageNumber={sp.index + 1} side="left" /> : null,
+        left: sp ? withEnd(<Page items={sp.left} number={sp.index + 1} side="left" />, !sp.right && i === spreads.length - 1) : null,
         right: sp?.right ? (
-          <Page text={sp.right} pageNumber={sp.index + 2} side="right" />
+          withEnd(<Page items={sp.right} number={sp.index + 2} side="right" />, i === spreads.length - 1)
         ) : (
           <div className="relative h-full flex items-center justify-center text-muted-foreground/60 italic font-serif text-sm select-none">
             <div className="text-center px-6">
@@ -177,7 +204,13 @@ export default function StoryReader({ id }: { id: string }) {
                   "linear-gradient(180deg, hsl(40 35% 88%) 0%, hsl(38 30% 80%) 100%)",
               }}
             >
-              <FlipBook<number>
+              {/* Hidden page used to measure how much text fits */}
+              <div aria-hidden className="absolute left-0 top-0 h-full w-1/2 overflow-hidden" style={{ visibility: "hidden", pointerEvents: "none" }}>
+                <div className={PAGE_OUTER}>
+                  <div ref={measureRef} className={PAGE_INNER} style={{ color: "hsl(25 40% 18%)" }} />
+                </div>
+              </div>
+              {spreads.length > 0 && <FlipBook<number>
                 ref={flip}
                 position={pageIdx}
                 next={stepNext}
@@ -185,7 +218,7 @@ export default function StoryReader({ id }: { id: string }) {
                 render={renderSpread}
                 onTurnStart={() => audio.pageFlip()}
                 onTurned={setPageIdx}
-              />
+              />}
             </div>
           </div>
         </motion.div>
@@ -231,37 +264,18 @@ export default function StoryReader({ id }: { id: string }) {
   );
 }
 
-function Page({
-  text,
-  pageNumber,
-  side,
-}: {
-  text: string;
-  pageNumber: number;
-  side: "left" | "right";
-}) {
+/** The story's last page: a small "The End" on the footer line, beside the page number (never over text). */
+function withEnd(page: React.ReactNode, last: boolean) {
+  if (!last) return page;
   return (
-    <div
-      className="relative h-full p-6 sm:p-10 overflow-hidden"
-      style={{
-        backgroundImage:
-          "repeating-linear-gradient(0deg, transparent 0px, transparent 27px, hsl(35 25% 70% / 0.18) 28px)",
-      }}
-    >
+    <div className="relative h-full">
+      {page}
       <div
-        className="font-serif text-base sm:text-lg leading-relaxed first-letter:text-3xl first-letter:font-bold first-letter:mr-1"
-        style={{ color: "hsl(25 40% 18%)" }}
+        className="absolute left-0 right-0 bottom-2.5 text-center font-serif italic text-sm pointer-events-none select-none"
+        style={{ color: "hsl(28 50% 35% / 0.8)" }}
+        data-testid="story-the-end"
       >
-        <span style={{ color: "hsl(28 70% 35%)", fontWeight: 700 }}>
-          {text.charAt(0)}
-        </span>
-        {text.slice(1)}
-      </div>
-      <div
-        className={`absolute bottom-3 ${side === "left" ? "left-4" : "right-4"} text-xs italic font-serif`}
-        style={{ color: "hsl(25 30% 35% / 0.7)" }}
-      >
-        — {pageNumber} —
+        ❦ The End ❦
       </div>
     </div>
   );

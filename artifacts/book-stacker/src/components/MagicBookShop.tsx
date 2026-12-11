@@ -36,7 +36,7 @@ export function MagicBookShop({ onBought }: { onBought?: () => void; coinsNow?: 
     {
       variant: "magic",
       name: "Magical Book",
-      desc: "Open it during any level to skip straight past it. The next level unlocks; the skipped one earns no stars.",
+      desc: "Skips the level completely and unlocks the next one",
       status: `Owned ${owned}`,
       offers: [
         { id: "one", price: MAGIC_BOOK_PRICE, tag: "×1", what: "1 Magical Book" },
@@ -46,7 +46,7 @@ export function MagicBookShop({ onBought }: { onBought?: () => void; coinsNow?: 
     {
       variant: "themes",
       name: "Book of Themes",
-      desc: "Opens every colour theme at once: Ocean Blue and Forest Green, without waiting for their levels.",
+      desc: "Unlocks all the themes",
       status: themesOpen ? "All themes open" : "One-time purchase",
       done: themesOpen,
       offers: themesOpen ? [] : [{ id: "themes", price: THEMES_BOOK_PRICE, what: "the Book of Themes" }],
@@ -55,7 +55,7 @@ export function MagicBookShop({ onBought }: { onBought?: () => void; coinsNow?: 
       variant: "power",
       name: "Book of Power",
       desc: `Fills your power-ups: +${POWER_BOOK_GIVES.hint} Hints, +${POWER_BOOK_GIVES.move} Moves and +${POWER_BOOK_GIVES.remove} Remove blocks.`,
-      status: "Buy any time",
+      status: "",
       offers: [{ id: "power", price: POWER_BOOK_PRICE, what: "the Book of Power" }],
     },
   ];
@@ -82,7 +82,7 @@ export function MagicBookShop({ onBought }: { onBought?: () => void; coinsNow?: 
       if (n !== null) done = `The Magical Book is yours. You now own ${n}.`;
     } else if (offer.id === "themes") {
       const r = buyThemesBook();
-      if (r === "ok") done = "Every colour theme is open! Pick one in Settings.";
+      if (r === "ok") done = "Every colour theme is open! Pick one in Decorations.";
       else if (r === "owned") done = "You already have every theme.";
     } else if (buyPowerBook() === "ok") {
       done = `+${POWER_BOOK_GIVES.hint} Hints, +${POWER_BOOK_GIVES.move} Moves and +${POWER_BOOK_GIVES.remove} Remove blocks!`;

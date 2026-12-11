@@ -154,6 +154,11 @@ export default function App() {
         return;
       }
       if (!msg || typeof msg.type !== "string") return;
+      // Testing aid: the game's performance summary, printed in the `expo start` terminal.
+      if (msg.type === "perf") {
+        if (__DEV__) console.log("[perf]", data);
+        return;
+      }
       if (!from.startsWith(url.replace(/index\.html$/, "").replace(/#.*$/, ""))) return;
       const answer = (detail: unknown) =>
         web.current?.injectJavaScript(

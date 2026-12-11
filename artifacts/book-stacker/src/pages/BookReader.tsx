@@ -16,11 +16,11 @@ import { getBook, loadPosition, savePosition, type Book, type Chapter } from "@/
 import { audio } from "@/lib/audio";
 
 type Item = { kind: "title"; text: string } | { kind: "p"; text: string; cont: boolean; first: boolean };
-type PageData = Item[];
+export type PageData = Item[];
 
 /* Classes shared by the shown pages and the hidden measuring page, so both lay out the same. */
-const PAGE_OUTER = "relative h-full px-6 pt-6 pb-10 sm:px-10 sm:pt-9 sm:pb-12";
-const PAGE_INNER = "h-full overflow-hidden font-serif text-[15px] sm:text-[17px] leading-relaxed";
+export const PAGE_OUTER = "relative h-full px-6 pt-6 pb-10 sm:px-10 sm:pt-9 sm:pb-12";
+export const PAGE_INNER = "h-full overflow-hidden font-serif text-[15px] sm:text-[17px] leading-relaxed";
 const itemClass = (it: Item) => (it.kind === "title" ? "book-title" : `book-p${it.cont ? " cont" : ""}${it.first ? " first" : ""}`);
 
 function makeNode(it: Item): HTMLElement {
@@ -31,7 +31,7 @@ function makeNode(it: Item): HTMLElement {
 }
 
 /** Lay a chapter out into pages that fit the measuring box. */
-function paginate(box: HTMLDivElement, chapter: Chapter): PageData[] {
+export function paginate(box: HTMLDivElement, chapter: Chapter): PageData[] {
   const pages: PageData[] = [];
   let cur: PageData = [];
   box.replaceChildren();
@@ -415,7 +415,7 @@ function EndPage({ last }: { last: boolean }) {
   );
 }
 
-function Page({ items, number, side }: { items?: PageData; number: number; side: "left" | "right" }) {
+export function Page({ items, number, side }: { items?: PageData; number: number; side: "left" | "right" }) {
   return (
     <div
       className={PAGE_OUTER}

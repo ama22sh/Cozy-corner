@@ -1,20 +1,39 @@
 import { Link } from "wouter";
 import { useState } from "react";
-import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, ArrowUpDown, Palette, Check, Lock, Wrench, LayoutList, Cloud, CloudOff, RefreshCw, UserRound, ShieldCheck, Trophy, Pencil, LogIn } from "lucide-react";
+import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, PanelBottom, ArrowUpDown, Wrench, Cloud, CloudOff, RefreshCw, UserRound, ShieldCheck, Trophy, Pencil, LogOut, BookOpen, Puzzle, Star, Crown, Mountain } from "lucide-react";
 import { resetWelcome } from "@/lib/welcome";
+import { resetTutorial } from "@/lib/tutorial";
+import { clearSavedGame } from "@/lib/savedGame";
 import { AVATARS, saveAvatar, useAvatar } from "@/lib/profile";
 import { readState } from "@/lib/cloud";
 import { adPrivacyAvailable, openAdPrivacyOptions } from "@/lib/ads";
 import { syncNow, useCloudStatus } from "@/lib/cloud";
-import { SKINS, applySkin, skinAvailable, usePageSkin, type Skin } from "@/lib/skin";
-import { FEATURE_LEVEL, playerTitle, resetClaimedRewards, setDevUnlockAll, SHOW_TEST_TOOLS, useUnlocks } from "@/lib/unlocks";
+import { applySkin, currentSkin, usePageSkin, type Skin } from "@/lib/skin";
 
-/** Level that unlocks a theme (Classic is always open). */
-const skinLevel = (skin: Skin) => (skin === "ocean" ? FEATURE_LEVEL["skin-ocean"] : FEATURE_LEVEL["skin-forest"]);
+/** Profile band and picture ring colours per theme: band, its thin trim, and the badge. */
+const PROFILE_LOOK: Record<Skin, { band: string; trim: string; badge: string; badgeText: string }> = {
+  classic: { band: "#8a3a2e", trim: "#e9c46a", badge: "#e9c46a", badgeText: "#3b2414" },
+  ocean: { band: "#1d4f86", trim: "#cfe3f7", badge: "#cfe3f7", badgeText: "#0b2f5c" },
+  forest: { band: "#1f5e3b", trim: "#e2c97e", badge: "#e2c97e", badgeText: "#123d27" },
+};
+import { playerTitle, resetClaimedRewards, setDevUnlockAll, SHOW_TEST_TOOLS, useUnlocks } from "@/lib/unlocks";
+
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
 import { loadProgress, resetProgress, updateSettings } from "@/lib/storage";
+import { levels } from "@/game/levels";
+import { signOut } from "@/lib/account";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { audio, MUSIC_TRACKS, type MusicTrack } from "@/lib/audio";
 import { addCoins, loadEconomy } from "@/lib/economy";
 
@@ -23,7 +42,6 @@ export default function Settings() {
   // The chosen colour theme also styles this page (Ocean Blue: navy and sky blue; Forest Green: deep emerald).
   usePageSkin();
   const { devUnlockAll } = useUnlocks();
-  const [notice, setNotice] = useState<string | null>(null);
   // Testing: coins on hand, and a key that refreshes the Magical Book card after adding some.
   const [coins, setCoins] = useState(() => loadEconomy().coins);
   const [coinsKey, setCoinsKey] = useState(0);
@@ -31,17 +49,6 @@ export default function Settings() {
   // off they stay hidden until the "Settings" title is tapped 5 times.
   const [titleTaps, setTitleTaps] = useState(0);
   const showDev = SHOW_TEST_TOOLS || titleTaps >= 5 || devUnlockAll;
-
-  const setSkin = (skin: Skin) => {
-    audio.click();
-    if (!skinAvailable(skin)) {
-      setNotice(`Finish level ${skinLevel(skin)} to unlock this theme.`);
-      return;
-    }
-    setNotice(null);
-    setState(updateSettings({ skin }));
-    applySkin(skin); // restyle this page right away
-  };
 
   /** Save audio settings and hear the change straight away. */
   const setAudio = (s: Parameters<typeof updateSettings>[0]) => {
@@ -97,13 +104,22 @@ export default function Settings() {
       </div>
 
       <div className="space-y-6">
+        <AccountSection />
+
+        <section className="bg-card border border-border rounded-md p-5" data-testid="profile-section">
+          <h2 className="font-serif text-lg mb-4 text-primary flex items-center gap-2">
+            <UserRound className="w-4 h-4" /> Profile
+          </h2>
+          <ProfileCard />
+          <ProfileStats />
+        </section>
+
         {showDev && (
           <section className="bg-card border-2 border-dashed border-amber-400/60 rounded-md p-5" data-testid="dev-section">
             <h2 className="font-serif text-lg mb-4 text-primary flex items-center gap-2">
               <Wrench className="w-4 h-4" /> Testing
             </h2>
             <div className="space-y-4">
-              <ProfileCard />
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <div className="font-serif">Unlock everything</div>
@@ -120,6 +136,26 @@ export default function Settings() {
                   }}
                   data-testid="switch-dev-unlock"
                 />
+              </div>
+              <div>
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => {
+                    // The welcome screen (when not signed in), the "Tap Play" pointer, then the lesson.
+                    resetWelcome();
+                    resetTutorial();
+                    clearSavedGame();
+                    window.location.href = import.meta.env.BASE_URL;
+                  }}
+                  data-testid="button-replay-first-time"
+                >
+                  Start again as a new player
+                </Button>
+                <div className="text-xs text-muted-foreground mt-1">
+                  Shows the first-time welcome screen (only when not signed in to an account), the "Tap Play" pointer and the
+                  level 1 lesson. Progress and coins are kept.
+                </div>
               </div>
               <Button
                 variant="outline"
@@ -154,78 +190,6 @@ export default function Settings() {
         )}
 
         <section className="bg-card border border-border rounded-md p-5">
-          <h2 className="font-serif text-lg mb-4 text-primary">Appearance</h2>
-          <div>
-            <div className="flex items-center gap-3 mb-3">
-              <Palette className="w-5 h-5" />
-              <div>
-                <div className="font-serif">Colour theme</div>
-                <div className="text-xs text-muted-foreground">Level screen, level list and this settings page.</div>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {SKINS.map((s) => {
-                const locked = !skinAvailable(s.id);
-                const active = state.settings.skin === s.id && !locked;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setSkin(s.id)}
-                    aria-pressed={active}
-                    aria-disabled={locked}
-                    data-testid={`button-skin-${s.id}`}
-                    className={`rounded-md border p-2 text-left transition-colors ${
-                      active ? "border-primary ring-2 ring-primary/40" : "border-border hover:border-primary/60"
-                    }`}
-                  >
-                    <div className="flex h-8 overflow-hidden rounded-sm" style={locked ? { filter: "grayscale(.85) brightness(.6)" } : undefined}>
-                      {s.swatches.map((c) => (
-                        <span key={c} className="flex-1" style={{ background: c }} />
-                      ))}
-                    </div>
-                    <div className="mt-2 flex items-center justify-between font-serif text-sm">
-                      {s.label}
-                      {active && <Check className="w-4 h-4 text-primary" />}
-                      {locked && (
-                        <span className="flex items-center gap-1 text-xs text-muted-foreground font-sans">
-                          <Lock className="w-3.5 h-3.5" /> Level {skinLevel(s.id)}
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-            {notice && (
-              <p className="mt-3 text-sm text-muted-foreground" data-testid="skin-locked-notice">
-                {notice}
-              </p>
-            )}
-          </div>
-        </section>
-
-        <section className="bg-card border border-border rounded-md p-5">
-          <h2 className="font-serif text-lg mb-4 text-primary">Home screen</h2>
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <LayoutList className="w-5 h-5 shrink-0" />
-              <div>
-                <div className="font-serif">Classic menu</div>
-                <div className="text-xs text-muted-foreground">
-                  Use the old button menu instead of the cozy room, where you tap things in the room to go places.
-                </div>
-              </div>
-            </div>
-            <Switch
-              checked={state.settings.classicMenu}
-              onCheckedChange={(v) => pick({ classicMenu: v })}
-              data-testid="switch-classic-menu"
-            />
-          </div>
-        </section>
-
-        <section className="bg-card border border-border rounded-md p-5">
           <h2 className="font-serif text-lg mb-4 text-primary">Audio</h2>
           <div className="space-y-6">
             {/* Music */}
@@ -237,7 +201,7 @@ export default function Settings() {
                 </div>
                 <Switch checked={state.settings.music} onCheckedChange={toggleMusic} data-testid="switch-music" />
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {(Object.keys(MUSIC_TRACKS) as MusicTrack[]).map((t) => {
                   const active = state.settings.musicTrack === t;
                   return (
@@ -295,12 +259,14 @@ export default function Settings() {
               <div className="flex items-center gap-3">
                 {state.settings.traySide === "left" ? (
                   <PanelLeft className="w-5 h-5 shrink-0" />
+                ) : state.settings.traySide === "bottom" ? (
+                  <PanelBottom className="w-5 h-5 shrink-0" />
                 ) : (
                   <PanelRight className="w-5 h-5 shrink-0" />
                 )}
                 <div>
-                  <div className="font-serif">Remaining books side</div>
-                  <div className="text-xs text-muted-foreground">Put the books column where your hand reaches it easily.</div>
+                  <div className="font-serif">Remaining books place</div>
+                  <div className="text-xs text-muted-foreground">Set the position you are comfortable with</div>
                 </div>
               </div>
               <div className="flex gap-2 shrink-0">
@@ -322,6 +288,15 @@ export default function Settings() {
                   <PanelRight className="w-4 h-4 mr-1" />
                   Right
                 </Button>
+                <Button
+                  variant={state.settings.traySide === "bottom" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => pick({ traySide: "bottom" })}
+                  data-testid="button-tray-bottom"
+                >
+                  <PanelBottom className="w-4 h-4 mr-1" />
+                  Bottom
+                </Button>
               </div>
             </div>
             <div className="flex items-center justify-between gap-4">
@@ -329,7 +304,7 @@ export default function Settings() {
                 <ArrowUpDown className="w-5 h-5 shrink-0" />
                 <div>
                   <div className="font-serif">Books scrollbar side</div>
-                  <div className="text-xs text-muted-foreground">Which side of the remaining books column its scrollbar sits on.</div>
+                  <div className="text-xs text-muted-foreground">Set the side you are comfortable with</div>
                 </div>
               </div>
               <div className="flex gap-2 shrink-0">
@@ -393,7 +368,6 @@ export default function Settings() {
           )}
         </section>
 
-        <CloudSection />
         <AdPrivacySection />
       </div>
     </div>
@@ -412,63 +386,47 @@ function ProfileCard() {
   const account = readState()?.account ?? null;
   const name = account?.displayName ?? account?.email ?? "Guest";
   const rank = playerTitle();
+  const look = PROFILE_LOOK[currentSkin()];
   return (
-    <div className="rounded-md border border-amber-300/40 bg-black/15 p-4" data-testid="profile">
-      <div className="flex items-center gap-4">
+    <div className="relative" data-testid="profile" data-look={currentSkin()}>
+      {/* A simple band in the theme's colour behind the picture and name, with a thin trim. */}
+      <div className="relative flex items-center min-h-[104px]">
+        <div
+          aria-hidden
+          className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-14 rounded-full pointer-events-none"
+          style={{ background: look.band, borderTop: `1px solid ${look.trim}`, borderBottom: `1px solid ${look.trim}` }}
+          data-testid="profile-band"
+        />
         <button
           type="button"
           onClick={() => setPicking((v) => !v)}
-          className="relative w-16 h-16 shrink-0 rounded-full grid place-items-center text-4xl ring-2 ring-amber-300 shadow-lg transition hover:scale-105"
-          style={{ background: avatar.bg }}
+          className="relative z-10 w-24 h-24 shrink-0 rounded-full grid place-items-center text-5xl shadow-md transition hover:scale-105"
+          style={{ background: avatar.bg, border: `2px solid ${look.trim}` }}
           aria-label={`Profile picture: ${avatar.name}. Tap to change.`}
           aria-expanded={picking}
           data-testid="profile-avatar"
         >
           {avatar.emoji}
-          <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-amber-400 text-[#3b2414] grid place-items-center shadow">
+          <span className="absolute bottom-0.5 right-0.5 w-7 h-7 rounded-full grid place-items-center shadow" style={{ background: look.badge, color: look.badgeText }}>
             <Pencil className="w-3.5 h-3.5" />
           </span>
         </button>
-        <div className="min-w-0">
-          <div className="font-serif text-lg truncate" data-testid="profile-name">
+        <div className="relative z-10 min-w-0 pl-4 pr-4">
+          <div className="font-display text-2xl truncate text-white" data-testid="profile-name">
             {name}
           </div>
-          {!account && <div className="text-xs text-muted-foreground">Not signed in</div>}
-          <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 border border-amber-300/40 px-2 py-0.5 text-sm text-amber-200" data-testid="profile-title">
-            <Trophy className="w-3.5 h-3.5" /> {rank.title}
+          <div className="flex items-center gap-2 flex-wrap text-sm text-white/85">
+            <span className="inline-flex items-center gap-1" data-testid="profile-title">
+              <Trophy className="w-3.5 h-3.5" style={{ color: look.trim }} /> {rank.title}
+            </span>
+            {!account && <span className="text-xs text-white/70">· Not signed in</span>}
           </div>
         </div>
       </div>
-      {/* Back to the first screen: guests go straight there; signed-in
-          players sign out on the Account page first. */}
-      {account ? (
-        <Link href="/account">
-          <Button variant="outline" size="sm" className="mt-3 w-full" data-testid="button-to-login">
-            <LogIn className="w-4 h-4 mr-2" /> Sign out to the login screen
-          </Button>
-        </Link>
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-3 w-full"
-          onClick={() => {
-            resetWelcome();
-            // Reload at the home screen (the app uses #/ routes).
-            if (import.meta.env.VITE_HASH_ROUTER === "1") {
-              window.location.hash = "#/";
-              window.location.reload();
-            } else window.location.assign(import.meta.env.BASE_URL);
-          }}
-          data-testid="button-to-login"
-        >
-          <LogIn className="w-4 h-4 mr-2" /> Go to the login screen
-        </Button>
-      )}
       {picking && (
         <div className="mt-4" data-testid="avatar-picker">
           <div className="text-xs text-muted-foreground mb-2">Choose your picture</div>
-          <div className="grid grid-cols-6 gap-2">
+          <div className="grid grid-cols-4 sm:grid-cols-8 gap-3">
             {AVATARS.map((a) => (
               <button
                 key={a.id}
@@ -480,8 +438,8 @@ function ProfileCard() {
                   saveAvatar(a.id);
                   setPicking(false);
                 }}
-                className={`aspect-square rounded-full grid place-items-center text-2xl transition ${a.id === avatar.id ? "ring-2 ring-amber-300 scale-105" : "opacity-80 hover:opacity-100"}`}
-                style={{ background: a.bg }}
+                className="aspect-square rounded-full grid place-items-center text-3xl transition hover:scale-105"
+                style={{ background: a.bg, border: a.id === avatar.id ? `2px solid ${look.trim}` : "2px solid transparent" }}
                 data-testid={`avatar-${a.id}`}
               >
                 {a.emoji}
@@ -522,23 +480,50 @@ function AdPrivacySection() {
 }
 
 /** Cloud save status, and the player ID to quote when asking for help. */
-function CloudSection() {
+/**
+ * Account, at the top of Settings: who is signed in (or "guest"), the cloud
+ * backup when the game has a server, and Log out.
+ *  - Signed in: signs out (after a last backup); this device starts fresh as a
+ *    guest, the progress stays in the account.
+ *  - Guest: back to the welcome screen; the guest progress stays on this device.
+ */
+function AccountSection() {
   const cloud = useCloudStatus();
-  if (!cloud.enabled) return null;
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const account = cloud.account ?? readState()?.account ?? null;
   const when = cloud.lastSyncedAt ? new Date(cloud.lastSyncedAt).toLocaleString() : null;
+  const logOut = async () => {
+    setBusy(true);
+    if (account) {
+      try {
+        await signOut(); // reloads the app
+        return;
+      } catch {
+        setBusy(false);
+        return;
+      }
+    }
+    resetWelcome();
+    // Reload at the home screen (the app uses #/ routes).
+    if (import.meta.env.VITE_HASH_ROUTER === "1") {
+      window.location.hash = "#/";
+      window.location.reload();
+    } else window.location.assign(import.meta.env.BASE_URL);
+  };
   return (
-    <section className="bg-card border border-border rounded-md p-5" data-testid="cloud-section">
+    <section className="bg-card border border-border rounded-md p-5" data-testid="account-section">
       <h2 className="font-serif text-lg mb-4 text-primary flex items-center gap-2">
-        {cloud.error ? <CloudOff className="w-5 h-5" /> : <Cloud className="w-5 h-5" />}
-        Account &amp; cloud save
+        {cloud.enabled && cloud.error ? <CloudOff className="w-5 h-5" /> : <Cloud className="w-5 h-5" />}
+        Account
       </h2>
       <div className="flex items-center gap-3 mb-4">
         <UserRound className="w-8 h-8 shrink-0 text-primary" />
         <div className="min-w-0 flex-1 text-sm" data-testid="account-summary">
-          {cloud.account ? (
+          {account ? (
             <>
-              <p className="font-medium truncate">{cloud.account.displayName ?? "Signed in"}</p>
-              <p className="text-muted-foreground truncate">{cloud.account.email}</p>
+              <p className="font-medium truncate">{account.displayName ?? "Signed in"}</p>
+              <p className="text-muted-foreground truncate">{account.email}</p>
             </>
           ) : (
             <>
@@ -549,27 +534,86 @@ function CloudSection() {
         </div>
         <Link href="/account">
           <Button size="sm" data-testid="button-account">
-            {cloud.account ? "Manage" : "Sign in"}
+            {account ? "Manage" : "Sign in"}
           </Button>
         </Link>
       </div>
-      <p className="text-sm" data-testid="cloud-state">
-        {cloud.error
-          ? "Can't reach the cloud right now. Your progress is safe on this device and will back up when you're online."
-          : when
-            ? `Backed up ${when}.`
-            : "Backing up your progress…"}
-      </p>
-      <Button variant="outline" className="w-full mt-3" onClick={() => void syncNow()} data-testid="button-cloud-sync">
-        <RefreshCw className="w-4 h-4 mr-2" />
-        Back up now
+      {cloud.enabled && (
+        <>
+          <p className="text-sm" data-testid="cloud-state">
+            {cloud.error
+              ? "Can't reach the cloud right now. Your progress is safe on this device and will back up when you're online."
+              : when
+                ? `Backed up ${when}.`
+                : "Backing up your progress…"}
+          </p>
+          <Button variant="outline" className="w-full mt-3" onClick={() => void syncNow()} data-testid="button-cloud-sync">
+            <RefreshCw className="w-4 h-4 mr-2" />
+            Back up now
+          </Button>
+        </>
+      )}
+      <Button variant="outline" className="w-full mt-3" onClick={() => setAsking(true)} disabled={busy} data-testid="button-log-out">
+        <LogOut className="w-4 h-4 mr-2" />
+        {busy ? "Logging out…" : "Log out"}
       </Button>
-      {cloud.playerId && (
+      {cloud.enabled && cloud.playerId && (
         <p className="mt-3 text-xs text-muted-foreground break-all select-all" data-testid="cloud-player-id">
           Player ID: {cloud.playerId}
         </p>
       )}
+      <AlertDialog open={asking} onOpenChange={setAsking}>
+        <AlertDialogContent data-testid="log-out-confirm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Log out?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {account
+                ? "Your progress is saved in your account. This device will start fresh as a guest until you sign in again."
+                : "You'll go back to the welcome screen, where you can sign in or create an account. Your guest progress stays on this device."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="log-out-cancel">Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void logOut()} data-testid="log-out-confirm-button">
+              Log out
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
+  );
+}
+
+/** Your numbers so far, under the profile card: from the levels finished on this device. */
+function ProfileStats() {
+  const finished = Object.entries(loadProgress().levels).filter(([, r]) => r.completed);
+  const byId = new Map(levels.map((l) => [l.id, l]));
+  const books = finished.reduce((a, [id]) => a + (byId.get(Number(id))?.books.length ?? 0), 0);
+  const stars = finished.reduce((a, [, r]) => a + (r.stars ?? 0), 0);
+  const perfect = finished.filter(([, r]) => r.stars >= 3).length;
+  const highest = finished.reduce((a, [id]) => Math.max(a, Number(id)), 0);
+  const tiles: { icon: React.ReactNode; label: string; value: string; id: string }[] = [
+    { id: "puzzles", icon: <Puzzle className="w-4 h-4" />, label: "Puzzles solved", value: `${finished.length} / ${levels.length}` },
+    { id: "books", icon: <BookOpen className="w-4 h-4" />, label: "Books shelved", value: books.toLocaleString() },
+    { id: "stars", icon: <Star className="w-4 h-4" />, label: "Stars earned", value: `${stars} / ${levels.length * 3}` },
+    { id: "perfect", icon: <Crown className="w-4 h-4" />, label: "Perfect (3 stars)", value: String(perfect) },
+    { id: "highest", icon: <Mountain className="w-4 h-4" />, label: "Highest level", value: highest ? String(highest) : "—" },
+  ];
+  return (
+    <div className="mt-4" data-testid="profile-stats">
+      <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">Statistics</div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        {tiles.map((t) => (
+          <div key={t.id} className="rounded-md border border-border bg-black/15 px-3 py-2" data-testid={`stat-${t.id}`}>
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="text-primary">{t.icon}</span>
+              {t.label}
+            </div>
+            <div className="font-serif text-xl tabular-nums mt-0.5">{t.value}</div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 

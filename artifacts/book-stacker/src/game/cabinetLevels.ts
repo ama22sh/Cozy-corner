@@ -610,13 +610,6 @@ function generate(): Level[] {
 }
 
 /**
- * Generating all levels takes a few seconds, and they are the same every
- * time, so keep them in the browser between visits. Bump the version
- * whenever generation changes so stale levels are rebuilt.
- */
-const CACHE_KEY = "cabinetLevels:layers-v4";
-
-/**
  * Fragile, heavy and turnable books were removed from the game. Levels saved
  * before that may still carry them: each book is turned the way it stands in
  * the solution and loses those flags, so the level stays the same and solvable.
@@ -639,24 +632,12 @@ function withoutSpecialBooks(levels: Level[]): Level[] {
   return levels;
 }
 
-function loadOrGenerate(): Level[] {
-  try {
-    const cached = globalThis.localStorage?.getItem(CACHE_KEY);
-    if (cached) {
-      const parsed = JSON.parse(cached) as Level[];
-      // Older saves lack the solution the hint search starts from: rebuild them.
-      if (parsed.length === CABINET_LEVEL_COUNT && parsed.every((l) => l.solution)) return withoutSpecialBooks(parsed);
-    }
-  } catch {
-    /* no storage: generate */
-  }
-  const levels = withoutSpecialBooks(generate());
-  try {
-    globalThis.localStorage?.setItem(CACHE_KEY, JSON.stringify(levels));
-  } catch {
-    /* storage full or blocked */
-  }
-  return levels;
+/**
+ * Builds all the cabinet levels (a few seconds; 9 s on an old phone). This
+ * is not run by the game: `pnpm run levels` saves the result to
+ * cabinetLevels.data.json, which the game ships with (src/game/levels.ts).
+ * Run it again after changing the generator.
+ */
+export function generateCabinetLevels(): Level[] {
+  return withoutSpecialBooks(generate());
 }
-
-export const cabinetLevels: Level[] = loadOrGenerate();

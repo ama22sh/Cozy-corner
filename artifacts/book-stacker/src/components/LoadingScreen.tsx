@@ -59,7 +59,9 @@ export function LoadingScreen({ onDone }: { onDone: () => void }) {
     >
       <DayRoomBackdrop blur />
       <div className="relative h-full flex flex-col items-center justify-center gap-2 px-4">
-        <GameLogo size={96} />
+        <div className="logo-still">
+          <GameLogo size={96} />
+        </div>
         <div className="welcome-title text-4xl sm:text-5xl text-center">Cozy Corner</div>
         <div className="mt-2 w-64 max-w-[80vw] h-3 rounded-full bg-black/45 border border-amber-200/50 overflow-hidden shadow-inner">
           <div

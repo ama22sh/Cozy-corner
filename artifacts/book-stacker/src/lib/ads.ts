@@ -234,16 +234,22 @@ export function useAdBookSlot(el: HTMLElement | null, visible: boolean, skew = {
       w.ReactNativeWebView?.postMessage(msg);
     };
     send();
-    const mo = new MutationObserver(send);
+    // Measuring forces layout, so DOM changes are checked at most once a frame.
+    let frame = 0;
+    const soon = () => {
+      if (!frame) frame = requestAnimationFrame(() => ((frame = 0), send()));
+    };
+    const mo = new MutationObserver(soon);
     mo.observe(document.body, { childList: true, subtree: true });
-    window.addEventListener("resize", send);
-    document.addEventListener("visibilitychange", send);
-    const t = setInterval(send, 1000);
+    window.addEventListener("resize", soon);
+    document.addEventListener("visibilitychange", soon);
+    const t = setInterval(soon, 1000);
     return () => {
       mo.disconnect();
       clearInterval(t);
-      window.removeEventListener("resize", send);
-      document.removeEventListener("visibilitychange", send);
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", soon);
+      document.removeEventListener("visibilitychange", soon);
       w.ReactNativeWebView?.postMessage(JSON.stringify({ type: "ad-book", room: false, rect: null }));
     };
   }, [el, visible, skew.x, skew.y]);

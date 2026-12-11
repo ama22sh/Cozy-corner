@@ -1,4 +1,4 @@
-import { memo, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ScrollRail } from "./ScrollRail";
 import type { BookData } from "@/game/types";
 import { RotateCw } from "lucide-react";
@@ -20,6 +20,8 @@ type Props = {
   vertical?: boolean;
   /** Side of the books column the scrollbar sits on (Settings). */
   railSide?: "left" | "right";
+  /** Laid along the table under the shelves: one row of books that scrolls sideways. */
+  row?: boolean;
 };
 
 const GOLD_CLASSIC = "hsl(38 55% 62%)";
@@ -44,6 +46,14 @@ const COLUMN_INNER_W = 206;
  *   20 padding + 88 book + 19 label + 20 row gap + 11 peek = 158
  */
 const TRAY_HEIGHT = 158;
+
+/**
+ * The row along the table: books up to two cells of ROW_CELL tall, one row,
+ * scrolled sideways (so lifting a book up towards the shelves carries it).
+ *   2 × 12 padding + 100 book + 4 + 16 label = 144
+ */
+const ROW_CELL = 50;
+const ROW_HEIGHT = 146;
 
 /** Thin gold rule ending in a small diamond, used either side of the header. */
 function Flourish({ flip = false }: { flip?: boolean }) {
@@ -83,6 +93,7 @@ type ItemProps = {
   heldRotated: boolean;
   hintNumber?: number;
   vertical: boolean;
+  row: boolean;
   traySize: number;
   onBookPointerDown: (id: string, e: React.PointerEvent) => void;
   onRotateBook?: (id: string) => void;
@@ -98,6 +109,7 @@ const TrayItem = memo(function TrayItem({
   heldRotated,
   hintNumber,
   vertical,
+  row,
   traySize,
   onBookPointerDown,
   onRotateBook,
@@ -113,14 +125,17 @@ const TrayItem = memo(function TrayItem({
           Math.floor((COLUMN_CELL * 2) / Math.max(1, tall)),
           Math.floor(COLUMN_INNER_W / Math.max(1, wide)),
         )
-      : Math.min(traySize, Math.floor((TRAY_CELL * 2) / Math.max(1, tall)));
+      : row
+        ? Math.min(ROW_CELL, Math.floor((ROW_CELL * 2) / Math.max(1, tall)))
+        : Math.min(traySize, Math.floor((TRAY_CELL * 2) / Math.max(1, tall)));
     return (
       <div
         data-tray-item="1"
-        className="relative flex flex-col items-center"
+        data-tray-book={book.id}
+        className={`relative flex flex-col items-center${row ? " shrink-0" : ""}`}
         // Books scrolled out of the column aren't drawn or laid out.
         // (padding keeps the corner rotate / hint badges inside the clipped box)
-        style={vertical ? { contentVisibility: "auto", containIntrinsicSize: "auto 190px", padding: 10 } : undefined}
+        style={vertical ? { contentVisibility: "auto", containIntrinsicSize: "auto 190px", padding: 10 } : row ? { paddingTop: 8 } : undefined}
       >
         <Book
           book={book}
@@ -170,8 +185,8 @@ const TrayItem = memo(function TrayItem({
           className="font-book text-center truncate select-none pointer-events-none"
           style={{
             marginTop: vertical ? 6 : 4,
-            maxWidth: vertical ? COLUMN_INNER_W : 84,
-            fontSize: vertical ? 14 : 10.5,
+            maxWidth: vertical ? COLUMN_INNER_W : row ? 120 : 84,
+            fontSize: vertical ? 14 : row ? 12.5 : 10.5,
             lineHeight: 1.2,
             letterSpacing: "0.04em",
             color: held ? (isOcean() ? PORCELAIN.labelHeld : "hsl(42 85% 72%)") : gold(),
@@ -184,6 +199,9 @@ const TrayItem = memo(function TrayItem({
     );
 });
 
+/** Tray books built straight away when a level opens (the rest follow). */
+const FIRST_BOOKS = 12;
+
 function BookTrayImpl({
   books,
   heldBookId,
@@ -194,6 +212,7 @@ function BookTrayImpl({
   hintNumbers = {},
   vertical = false,
   railSide = "left",
+  row = false,
 }: Props) {
   // Books in the tray are always a fixed medium size, whatever the shelf
   // size; the tray scrolls when they don't all fit.
@@ -201,8 +220,14 @@ function BookTrayImpl({
   const ocean = isOcean();
   const traySize = TRAY_CELL;
   const scrollRef = useRef<HTMLDivElement>(null);
-
-
+  // A big level has ~80 books waiting: build the first few at once and the
+  // rest right after the level appears, so opening it doesn't stall.
+  const [shown, setShown] = useState(FIRST_BOOKS);
+  useEffect(() => {
+    if (shown >= books.length) return;
+    const t = setTimeout(() => setShown(Infinity), 60);
+    return () => clearTimeout(t);
+  }, [shown, books.length]);
 
   return (
     <div className={`relative w-full${vertical ? " h-full min-h-0 flex flex-col" : ""}`} data-testid="book-tray">
@@ -226,7 +251,7 @@ function BookTrayImpl({
 
       {/* Carved wooden box: warm frame around a dark recessed well */}
       <div
-        className={vertical ? `relative flex-1 min-h-0 flex ${railSide === "left" ? "flex-row-reverse" : "flex-row"} gap-1.5` : "relative"}
+        className={`${ocean ? "" : "tray-panel"} ${vertical ? `relative flex-1 min-h-0 flex ${railSide === "left" ? "flex-row-reverse" : "flex-row"} gap-1.5` : "relative"}`}
         style={
           ocean
             ? {
@@ -250,9 +275,15 @@ function BookTrayImpl({
       >
         <div
           ref={scrollRef}
-          className={`tray-scroll ${vertical ? "tray-scroll-railed flex-1 min-w-0" : ""} relative flex flex-wrap items-end justify-center content-start overflow-y-auto overscroll-contain ${vertical ? "gap-x-1 gap-y-2 px-1 py-2" : "gap-x-6 gap-y-5 px-4 sm:px-6 py-5"}`}
+          className={
+            row
+              ? `tray-scroll tray-row ${ocean ? "" : "tray-well"} relative flex flex-nowrap items-end overflow-x-auto overflow-y-hidden overscroll-contain gap-x-5 px-4 py-3`
+              : `tray-scroll ${ocean ? "" : "tray-well"} ${vertical ? "tray-scroll-railed flex-1 min-w-0" : ""} relative flex flex-wrap items-end justify-center content-start overflow-y-auto overscroll-contain ${vertical ? "gap-x-1 gap-y-2 px-1 py-2" : "gap-x-6 gap-y-5 px-4 sm:px-6 py-5"}`
+          }
+          // Read by Game's press handler: a sideways swipe scrolls this list.
+          data-row={row ? "1" : undefined}
           style={{
-            height: vertical ? "100%" : TRAY_HEIGHT,
+            height: vertical ? "100%" : row ? ROW_HEIGHT : TRAY_HEIGHT,
             borderRadius: ocean ? 14 : 9,
             background: ocean
               ? tint("radial-gradient(ellipse 80% 120% at 50% 0%, rgba(120,179,232,.28), transparent 70%), repeating-linear-gradient(90deg, rgba(0,0,0,.4) 0 2px, rgba(156,200,240,.08) 2px 3px, transparent 3px 18px), linear-gradient(180deg, #0d3866, #071d3a)")
@@ -263,11 +294,11 @@ function BookTrayImpl({
           }}
         >
           {books.length === 0 && (
-            <div className="italic font-serif text-sm w-full text-center py-6" style={{ color: gold() }}>
+            <div className={`italic font-serif text-sm w-full text-center ${row ? "self-center" : "py-6"}`} style={{ color: gold() }}>
               All books shelved.
             </div>
           )}
-          {books.map((book) => (
+          {(shown < books.length ? books.slice(0, shown) : books).map((book) => (
             <TrayItem
               key={book.id}
               book={book}
@@ -275,6 +306,7 @@ function BookTrayImpl({
               heldRotated={book.id === heldBookId && heldRotated}
               hintNumber={hintNumbers[book.id]}
               vertical={vertical}
+              row={row}
               traySize={traySize}
               onBookPointerDown={onBookPointerDown}
               onRotateBook={onRotateBook}

@@ -8,7 +8,8 @@
  * spot, so they scale with the screen like everything else.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Check, Copy, Minus, Paintbrush, Plus, RotateCcw } from "lucide-react";
+import { ChevronDown, ChevronUp, Check, Copy, Minus, Paintbrush, Plus, RotateCcw, X } from "lucide-react";
+import { panelChip, panelClass } from "@/lib/panelLook";
 import { overlapWithAll, trayZone, type Zone } from "@/lib/shelfZone";
 
 /** dx/dy in p (+ is right/down on screen), s = scale, z = layer (higher is in front). */
@@ -84,7 +85,10 @@ export function DecorateOverlay({
   open,
   onDone,
   zone: pageZone,
+  onRemove,
 }: {
+  /** Take a prop out of the room (it is listed under Desk props to place back). */
+  onRemove?: (id: string) => void;
   items: Item[];
   /** ids that can be layered against each other (bottom first by default) */
   layerOrder: string[];
@@ -103,6 +107,10 @@ export function DecorateOverlay({
   // The tool draws over the window, so page coordinates shift by the page's scroll.
   const toWindow = (z: Zone): Zone => ({ left: z.left - window.scrollX, right: z.right - window.scrollX, top: z.top - window.scrollY, bottom: z.bottom - window.scrollY });
   const zones = pageZone?.map(toWindow);
+  // Where the remaining books sit in levels (left, right or bottom, from Settings):
+  // off limits too, so no prop ends up hidden behind them.
+  const tray = zones ? toWindow(trayZone()) : null;
+  const keepOut = zones && tray ? [...zones, tray] : undefined;
   const controlled = open !== undefined;
   const [activeState, setActive] = useState(false);
   const active = controlled ? open : activeState;
@@ -144,13 +152,13 @@ export function DecorateOverlay({
   };
 
   /**
-   * The shelf area is off limits: a move or resize is taken only if it
-   * doesn't push the prop further into it (so a prop that starts there can
-   * still be dragged out).
+   * The shelf area and the remaining-books area are off limits: a move or
+   * resize is taken only if it doesn't push the prop further into them (so a
+   * prop that starts there can still be dragged out).
    */
   const allowed = (id: string, from: Offset, to: Offset) => {
     const el = elements.current.get(id);
-    if (!zones || !el) return true;
+    if (!keepOut || !el) return true;
     const r = el.getBoundingClientRect();
     // Where the prop would be: shift by the change in offset, scale about its anchor corner.
     const k = to.s / from.s;
@@ -163,7 +171,7 @@ export function DecorateOverlay({
     const left = (anchorRight ? r.right - w : r.left) + dx;
     const top = (anchorTop ? r.top : r.bottom - h) + dy;
     const next = { left, top, right: left + w, bottom: top + h };
-    return overlapWithAll(zones, next) <= overlapWithAll(zones, r) + 1;
+    return overlapWithAll(keepOut, next) <= overlapWithAll(keepOut, r) + 1;
   };
   const tryMove = (id: string, to: Offset) => {
     const from = get(id);
@@ -199,7 +207,7 @@ export function DecorateOverlay({
   if (!DECORATE_ENABLED && !controlled) return null;
 
   const btn =
-    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-sans border border-amber-200/30 bg-stone-900/90 text-amber-100 hover:bg-stone-800 shadow";
+    "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-sans border border-primary/50 bg-white/10 text-foreground hover:bg-white/20 shadow";
 
   if (!active) {
     if (controlled) return null;
@@ -211,10 +219,11 @@ export function DecorateOverlay({
   }
 
   return (
-    <div className="fixed inset-0 z-40 pointer-events-none select-none">
+    // Same colours as the pause card (lib/panelLook.ts), following the theme.
+    <div className={`fixed inset-0 z-40 pointer-events-none select-none ${panelClass()}`}>
       {/* toolbar */}
-      <div className="absolute left-1/2 -translate-x-1/2 top-16 flex flex-wrap items-center justify-center gap-2 pointer-events-auto rounded-lg bg-stone-950/85 border border-amber-200/25 px-3 py-2 shadow-xl max-w-[calc(var(--app-w,100vw)*0.95)]">
-        <span className="text-xs text-amber-100/80 font-sans mr-1">Drag items · scroll or ± to resize · ▲▼ to layer</span>
+      <div className="absolute left-1/2 -translate-x-1/2 top-16 flex flex-wrap items-center justify-center gap-2 pointer-events-auto rounded-xl border-2 px-3 py-2 max-w-[calc(var(--app-w,100vw)*0.95)]" style={panelChip()}>
+        <span className="text-xs text-foreground/80 font-sans mr-1 mb-10">Drag items · scroll or ± to resize · ▲▼ to layer</span>
         <button type="button" className={btn} onClick={() => { reset(); setCopied(""); }}>
           <RotateCcw className="w-4 h-4" /> Reset
         </button>
@@ -229,7 +238,7 @@ export function DecorateOverlay({
         {copied === "manual" && (
           <textarea
             readOnly
-            className="basis-full h-32 text-xs font-mono bg-black/70 text-amber-100 p-2 rounded"
+            className="basis-full h-32 text-xs font-mono bg-black/30 text-foreground p-2 rounded"
             value={layoutText()}
             onFocus={(e) => e.currentTarget.select()}
             autoFocus
@@ -245,25 +254,24 @@ export function DecorateOverlay({
           style={{ left: zone.left, top: zone.top, width: zone.right - zone.left, height: zone.bottom - zone.top }}
           data-testid="decorate-shelf-zone"
         >
-          {i === 0 && <span className="mt-2 rounded bg-black/70 px-2 py-0.5 text-xs font-sans text-red-100">
-            Bookcases (every level's size): decorations can't go here
+          {i === 0 && <span className="mt-2 rounded-md border px-2 py-0.5 text-xs font-sans text-foreground" style={panelChip()}>
+            Cupboard area
           </span>}
         </div>
       ))}
 
-      {/* The books column: allowed, but props there are hidden behind it while playing */}
-      {zones && (() => {
-        const t = toWindow(trayZone());
-        return (
-          <div
-            className="absolute rounded-lg border-2 border-dashed border-amber-200/50 flex items-end justify-center"
-            style={{ left: t.left, top: t.top, width: t.right - t.left, height: t.bottom - t.top }}
-            data-testid="decorate-tray-zone"
-          >
-            <span className="mb-2 rounded bg-black/70 px-2 py-0.5 text-xs font-sans text-amber-100">Books column: props here are hidden during play</span>
-          </div>
-        );
-      })()}
+      {/* The remaining books (on the side chosen in Settings): decorations stay out of it too */}
+      {tray && (
+        <div
+          className="absolute rounded-lg border-2 border-dashed border-red-300/80 bg-red-400/10 flex items-end justify-center"
+          style={{ left: tray.left, top: tray.top, width: tray.right - tray.left, height: tray.bottom - tray.top }}
+          data-testid="decorate-tray-zone"
+        >
+          <span className="mb-2 mx-2 rounded-md border px-2 py-0.5 text-xs font-sans text-foreground text-center" style={panelChip()}>
+            Remaining books area
+          </span>
+        </div>
+      )}
 
       {/* one handle per prop */}
       {items.map(({ id, label }) => {
@@ -292,25 +300,38 @@ export function DecorateOverlay({
             onPointerCancel={() => (drag.current = null)}
             onWheel={(e) => resize(id, e.deltaY < 0 ? 1.05 : 1 / 1.05)}
           >
-            <div className="absolute -top-7 left-0 flex items-center gap-1 whitespace-nowrap rounded bg-stone-950/90 px-1.5 py-0.5 text-[11px] font-sans text-amber-100 shadow">
+            <div className="absolute -top-7 left-0 flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[11px] font-sans text-foreground" style={panelChip()}>
               {label}
               <span className="opacity-60">{Math.round(o.s * 100)}%</span>
               {layered && <span className="opacity-60">· L{z}</span>}
-              <button type="button" className="ml-1 rounded bg-stone-800 p-0.5 hover:bg-stone-700" onPointerDown={(e) => e.stopPropagation()} onClick={() => resize(id, 1 / 1.1)} aria-label={`Shrink ${label}`}>
+              <button type="button" className="ml-1 rounded bg-white/15 p-0.5 hover:bg-white/25" onPointerDown={(e) => e.stopPropagation()} onClick={() => resize(id, 1 / 1.1)} aria-label={`Shrink ${label}`}>
                 <Minus className="w-3 h-3" />
               </button>
-              <button type="button" className="rounded bg-stone-800 p-0.5 hover:bg-stone-700" onPointerDown={(e) => e.stopPropagation()} onClick={() => resize(id, 1.1)} aria-label={`Enlarge ${label}`}>
+              <button type="button" className="rounded bg-white/15 p-0.5 hover:bg-white/25" onPointerDown={(e) => e.stopPropagation()} onClick={() => resize(id, 1.1)} aria-label={`Enlarge ${label}`}>
                 <Plus className="w-3 h-3" />
               </button>
               {layered && (
                 <>
-                  <button type="button" className="ml-1 rounded bg-stone-800 p-0.5 hover:bg-stone-700" onPointerDown={(e) => e.stopPropagation()} onClick={() => restack(id, 1)} aria-label={`Bring ${label} forward`} title="Bring forward">
+                  <button type="button" className="ml-1 rounded bg-white/15 p-0.5 hover:bg-white/25" onPointerDown={(e) => e.stopPropagation()} onClick={() => restack(id, 1)} aria-label={`Bring ${label} forward`} title="Bring forward">
                     <ChevronUp className="w-3 h-3" />
                   </button>
-                  <button type="button" className="rounded bg-stone-800 p-0.5 hover:bg-stone-700" onPointerDown={(e) => e.stopPropagation()} onClick={() => restack(id, -1)} aria-label={`Send ${label} backward`} title="Send backward">
+                  <button type="button" className="rounded bg-white/15 p-0.5 hover:bg-white/25" onPointerDown={(e) => e.stopPropagation()} onClick={() => restack(id, -1)} aria-label={`Send ${label} backward`} title="Send backward">
                     <ChevronDown className="w-3 h-3" />
                   </button>
                 </>
+              )}
+              {onRemove && (
+                <button
+                  type="button"
+                  className="ml-1 rounded bg-red-900/80 p-0.5 hover:bg-red-700"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => onRemove(id)}
+                  aria-label={`Remove ${label}`}
+                  title="Remove (place it back from Desk props)"
+                  data-testid={`remove-${id}`}
+                >
+                  <X className="w-3 h-3" />
+                </button>
               )}
             </div>
           </div>

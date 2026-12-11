@@ -107,16 +107,15 @@ export function DailyRewardModal({ open, onClose, onClaimed }: Props) {
         >
           <motion.div
             // Same wooden card as the pause menu (pages/Game.tsx GameDialog).
-            className="relative w-full max-w-[740px] rounded-2xl border-2 p-5 [@media(max-height:480px)]:p-3"
+            // It grows in with a CSS animation (daily-card-in): drawn once and
+            // scaled by the graphics chip. A JavaScript spring redrew the whole
+            // card at every size and stuttered on slow phones.
+            className="daily-card-in relative w-full max-w-[740px] rounded-2xl border-2 p-5 [@media(max-height:480px)]:p-3"
             style={{
               borderColor: "hsl(38 60% 52%)",
               background: "linear-gradient(180deg, hsl(24 40% 20%), hsl(20 40% 12%))",
               boxShadow: "0 20px 50px rgba(0,0,0,.7), inset 0 1px 0 hsl(38 75% 62% / .4)",
             }}
-            initial={{ scale: 0.9, y: 20 }}
-            animate={{ scale: 1, y: 0 }}
-            exit={{ scale: 0.9, y: 20 }}
-            transition={{ type: "spring", stiffness: 260, damping: 22 }}
             onClick={(e) => e.stopPropagation()}
           >
             <button

@@ -18,18 +18,23 @@ import type { Level, ShelfData } from "@/game/types";
 // v2: measured against the game's layout size (v1 used the window size).
 const KEY = "book-stacker-shelf-zone-v2";
 
-type Saved = { l: number; t: number; r: number; b: number; trayLeft: boolean };
+type TraySide = "left" | "right" | "bottom";
+/** `trayLeft` is from saves made before the books could lie on the table. */
+type Saved = { l: number; t: number; r: number; b: number; side?: TraySide; trayLeft?: boolean };
+/** Height of the books row along the table (header + wooden box; components/BookTray ROW_HEIGHT), plus the hint line above it. */
+const TABLE_TRAY_H = 200;
+const HINT_H = 36;
 export type Zone = { left: number; top: number; right: number; bottom: number };
 
 // Fractions of the game's layout size (never smaller than its minimum), which the
 // game page and the Decorations page share; rects are taken at the page's top.
-export function saveShelfZone(rect: DOMRect, trayLeft: boolean) {
+export function saveShelfZone(rect: DOMRect, side: TraySide) {
   const vw = viewWidth();
   const vh = viewHeight();
   const top = rect.top + window.scrollY;
   const left = rect.left + window.scrollX;
   if (!vw || !vh || rect.width < 50 || rect.height < 50) return;
-  const s: Saved = { l: left / vw, t: top / vh, r: (left + rect.width) / vw, b: (top + rect.height) / vh, trayLeft };
+  const s: Saved = { l: left / vw, t: top / vh, r: (left + rect.width) / vw, b: (top + rect.height) / vh, side };
   try {
     localStorage.setItem(KEY, JSON.stringify(s));
   } catch {
@@ -45,15 +50,18 @@ export function saveShelfZone(rect: DOMRect, trayLeft: boolean) {
 export function shelfArea(): Zone {
   const vw = viewWidth();
   const vh = viewHeight();
-  const trayLeft = loadProgress().settings.traySide !== "right";
+  const side = loadProgress().settings.traySide;
+  const trayLeft = side === "left";
   let s: Saved | null = null;
   try {
     s = JSON.parse(localStorage.getItem(KEY) ?? "null");
   } catch {
     s = null;
   }
-  if (s && typeof s.l === "number") {
-    const mirror = s.trayLeft !== trayLeft;
+  const savedSide: TraySide | null = s ? (s.side ?? (s.trayLeft ? "left" : "right")) : null;
+  // A save from the other kind of layout (column vs table) doesn't fit: estimate instead.
+  if (s && typeof s.l === "number" && savedSide && (savedSide === "bottom") === (side === "bottom")) {
+    const mirror = savedSide !== side;
     const l = mirror ? 1 - s.r : s.l;
     const r = mirror ? 1 - s.l : s.r;
     return { left: l * vw, top: s.t * vh, right: r * vw, bottom: s.b * vh };
@@ -63,6 +71,14 @@ export function shelfArea(): Zone {
   const sideL = (2.12 + 17 * 0.65) * p + 14;
   const sideR = (1.5 + 15) * p + 6;
   const tray = 300 + 16;
+  if (side === "bottom") {
+    return {
+      left: sideL,
+      top: Math.min(84, vh * 0.16),
+      right: vw - sideR,
+      bottom: vh - (26 / 1.35) * p * 0.1 - TABLE_TRAY_H - HINT_H,
+    };
+  }
   return {
     left: sideL + (trayLeft ? tray : 0),
     top: Math.min(84, vh * 0.16),
@@ -187,9 +203,13 @@ export function shelfZones(area: Zone = shelfArea()): Zone[] {
 
 /** The books column beside the shelf area: props there are hidden behind it during play. */
 export function trayZone(area: Zone = shelfArea()): Zone {
-  const trayLeft = loadProgress().settings.traySide !== "right";
+  const side = loadProgress().settings.traySide;
+  if (side === "bottom") {
+    const top = area.bottom + HINT_H;
+    return { left: area.left, top, right: area.right, bottom: top + TABLE_TRAY_H };
+  }
   const w = 300;
-  return trayLeft
+  return side === "left"
     ? { left: area.left - 16 - w, top: area.top, right: area.left - 16, bottom: area.bottom }
     : { left: area.right + 16, top: area.top, right: area.right + 16 + w, bottom: area.bottom };
 }

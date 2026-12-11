@@ -1,24 +1,32 @@
 /**
- * The player's profile picture: one of a few cozy characters and things.
+ * The player's profile picture: one of a few cozy reading-room things (no animals).
+ * A saved picture that is no longer in the list falls back to the first one.
  * Saved under a book-stacker-* key, so it travels with the cloud save.
  */
 import { useEffect, useState } from "react";
 
 export type Avatar = { id: string; emoji: string; name: string; bg: string };
 
+/** A plain soft colour behind each picture (the first value; the second is unused). */
+const glow = (light: string, _deep: string) => light;
+
 export const AVATARS: Avatar[] = [
-  { id: "cat", emoji: "🐱", name: "Reading Cat", bg: "#f6d9a8" },
-  { id: "owl", emoji: "🦉", name: "Wise Owl", bg: "#dccaa5" },
-  { id: "fox", emoji: "🦊", name: "Cozy Fox", bg: "#f3c08a" },
-  { id: "bear", emoji: "🐻", name: "Tea Bear", bg: "#e2c29b" },
-  { id: "bunny", emoji: "🐰", name: "Book Bunny", bg: "#f4dcd6" },
-  { id: "hedgehog", emoji: "🦔", name: "Little Hedgehog", bg: "#e8d3b0" },
-  { id: "books", emoji: "📚", name: "Book Stack", bg: "#cfe0c3" },
-  { id: "tea", emoji: "🍵", name: "Cup of Tea", bg: "#d6e6c9" },
-  { id: "candle", emoji: "🕯️", name: "Candle", bg: "#f7e3b5" },
-  { id: "plant", emoji: "🪴", name: "House Plant", bg: "#cde3cf" },
-  { id: "moon", emoji: "🌙", name: "Night Reader", bg: "#cbd0e6" },
-  { id: "mushroom", emoji: "🍄", name: "Forest Friend", bg: "#f1d0c4" },
+  { id: "books", emoji: "📚", name: "Book Stack", bg: glow("#d9e8cc", "#7fa36c") },
+  { id: "open-book", emoji: "📖", name: "Open Book", bg: glow("#f6e2b8", "#c8914a") },
+  { id: "tea", emoji: "🍵", name: "Cup of Tea", bg: glow("#dcebd0", "#86a872") },
+  { id: "coffee", emoji: "☕", name: "Morning Coffee", bg: glow("#f0d6bd", "#a8714a") },
+  { id: "candle", emoji: "🕯️", name: "Candle", bg: glow("#fbe9bd", "#d9a441") },
+  { id: "quill", emoji: "🪶", name: "Quill", bg: glow("#e6ddf2", "#9a86c0") },
+  { id: "key", emoji: "🗝️", name: "Old Key", bg: glow("#f3e0bf", "#b98a4e") },
+  { id: "clock", emoji: "🕰️", name: "Mantel Clock", bg: glow("#efdcc7", "#9c7654") },
+  { id: "plant", emoji: "🪴", name: "House Plant", bg: glow("#d4e9d5", "#6f9d74") },
+  { id: "mushroom", emoji: "🍄", name: "Forest Friend", bg: glow("#f6d9cf", "#c47b68") },
+  { id: "moon", emoji: "🌙", name: "Night Reader", bg: glow("#d6dbf0", "#6f7bb0") },
+  { id: "star", emoji: "🌟", name: "Wishing Star", bg: glow("#fdf0bf", "#e0b23f") },
+  { id: "blossom", emoji: "🌸", name: "Blossom", bg: glow("#fbe0e6", "#d58ea0") },
+  { id: "crystal", emoji: "🔮", name: "Crystal Ball", bg: glow("#e7dcf5", "#8a6fc0") },
+  { id: "lantern", emoji: "🏮", name: "Paper Lantern", bg: glow("#fadccb", "#d06a4a") },
+  { id: "scroll", emoji: "📜", name: "Old Scroll", bg: glow("#f5e7c6", "#bf9a5c") },
 ];
 
 const KEY = "book-stacker-avatar";

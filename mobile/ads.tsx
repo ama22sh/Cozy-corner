@@ -71,7 +71,7 @@ export function startAds(): Promise<boolean> {
     }
     if (!canRequest) return false;
     await mobileAds().setRequestConfiguration({
-      // Cozy Corner is for players 13 and older.
+      // Play Store audience is 13+ (no in-game age question), so Teen-rated, not child-directed.
       maxAdContentRating: MaxAdContentRating.T,
       tagForChildDirectedTreatment: false,
       tagForUnderAgeOfConsent: false,
