@@ -33,6 +33,7 @@ export const AmbientDust = memo(function AmbientDust({ count = TOUCH ? 10 : 28 }
   return (
     <div
       aria-hidden
+      data-ambient
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
     >
       {particles.map((p, i) => (

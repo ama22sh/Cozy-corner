@@ -1,3 +1,4 @@
+import { SlowSpinner } from "@/components/SlowSpinner";
 import { Link, useLocation } from "wouter";
 import { resetTutorial, TUTORIAL_LEVEL } from "@/lib/tutorial";
 import { clearSavedGame, loadSavedGame } from "@/lib/savedGame";
@@ -46,7 +47,7 @@ const SCREEN_PARTS = [
   {
     src: "part-clock.jpg",
     title: "Clock and moves",
-    text: "Finish quickly for up to 3 stars, Every book you shelve is a move. Higher levels have a move limit or a time limit.",
+    text: "Finish quickly for up to 3 stars; using a power-up takes 1 star off. Every book you shelve is a move. Higher levels have a move limit or a time limit.",
   },
   {
     src: "part-playbooks.jpg",
@@ -93,14 +94,17 @@ export default function HowToPlay() {
                 <h3 className="font-serif text-lg text-primary mb-2">
                   {i + 1}. {g.title}
                 </h3>
-                <img
-                  src={`${import.meta.env.BASE_URL}tutorial/${g.src}`}
-                  alt={g.title}
-                  loading="lazy"
-                  width={800}
-                  height={500}
-                  className="w-full h-auto rounded-md border border-border shadow-md"
-                />
+                <div className="relative">
+                  <SlowSpinner />
+                  <img
+                    src={`${import.meta.env.BASE_URL}tutorial/${g.src}`}
+                    alt={g.title}
+                    loading="lazy"
+                    width={800}
+                    height={500}
+                    className="relative w-full h-auto rounded-md border border-border shadow-md"
+                  />
+                </div>
                 <p className="mt-2 text-[15px] leading-relaxed text-foreground/90">{g.text}</p>
               </li>
             ))}

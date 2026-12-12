@@ -19,9 +19,9 @@ const STARTING: PowerUpStock = { hint: 3, move: 3, remove: 1 };
 
 /** Shop prices for one use, in coins or notes. */
 export const POWERUP_PRICES: Record<PowerUpKind, Price> = {
-  hint: { coins: 15, notes: 1 },
-  move: { coins: 10, notes: 1 },
-  remove: { coins: 25, notes: 1 },
+  hint: { coins: 200, notes: 1 },
+  move: { coins: 200, notes: 1 },
+  remove: { coins: 250, notes: 1 },
 };
 
 export function loadPowerUps(): PowerUpStock {
@@ -64,11 +64,14 @@ export function grantPowerUps(give: Partial<PowerUpStock>): PowerUpStock {
   return s;
 }
 
-/** Buys one use with coins or notes. Returns the new stock, or null when short. */
+/** Paying with a note gets this many uses (a note is worth about 500 coins). */
+export const POWERUPS_PER_NOTE = 2;
+
+/** Buys one use with coins, or two with a note. Returns the new stock, or null when short. */
 export function buyPowerUp(kind: PowerUpKind, currency: Currency = "coins"): PowerUpStock | null {
   if (!charge(POWERUP_PRICES[kind], currency)) return null;
   const s = loadPowerUps();
-  s[kind] += 1;
+  s[kind] += currency === "notes" ? POWERUPS_PER_NOTE : 1;
   save(s);
   return s;
 }

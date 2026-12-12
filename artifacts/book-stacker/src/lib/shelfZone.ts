@@ -11,6 +11,8 @@
  *   shelves) can be decorated.
  */
 import { loadProgress } from "./storage";
+import { isForest } from "./skin";
+import { forestCrownLift } from "@/components/ForestDecor";
 import { viewHeight, viewWidth } from "./viewport";
 import { levels } from "@/game/levels";
 import type { Level, ShelfData } from "@/game/types";
@@ -104,7 +106,9 @@ function cupboardSize(s: ShelfData, cell: number) {
   const pad = 6;
   const baseH = 14;
   // +6: the strip under the base (measured against the game: exact width, height within 1px).
-  return { w: s.width * cell + 2 * (trim + pad), h: crownH + shownRows(s) * cell + 2 * pad + baseH + 6 };
+  // Forest Green's taller crown arch has room reserved above the cupboard.
+  const lift = isForest() ? forestCrownLift(crownH) : 0;
+  return { w: s.width * cell + 2 * (trim + pad), h: lift + crownH + shownRows(s) * cell + 2 * pad + baseH + 6 };
 }
 
 /** Size of a level's shelves, laid out in a W×H area the way the game does it. */

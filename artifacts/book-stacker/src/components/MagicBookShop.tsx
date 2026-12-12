@@ -66,7 +66,7 @@ export function MagicBookShop({ onBought }: { onBought?: () => void; coinsNow?: 
     if (wallet.notes < offer.price) {
       setConfirm(null);
       const need = offer.price - wallet.notes;
-      setMessage(`You need ${need} more note${need === 1 ? "" : "s"}. Find them in the big daily chests, or get notes at the top of the Shop.`);
+      setMessage(`You need ${need} more note${need === 1 ? "" : "s"}. Purchase some notes at the Shop.`);
       return;
     }
     setConfirm(offer);
@@ -82,8 +82,8 @@ export function MagicBookShop({ onBought }: { onBought?: () => void; coinsNow?: 
       if (n !== null) done = `The Magical Book is yours. You now own ${n}.`;
     } else if (offer.id === "themes") {
       const r = buyThemesBook();
-      if (r === "ok") done = "Every colour theme is open! Pick one in Decorations.";
-      else if (r === "owned") done = "You already have every theme.";
+      if (r === "ok") done = "You purchased the Book of Themes. Pick one in Decorations.";
+      else if (r === "owned") done = "You own all the themes already.";
     } else if (buyPowerBook() === "ok") {
       done = `+${POWER_BOOK_GIVES.hint} Hints, +${POWER_BOOK_GIVES.move} Moves and +${POWER_BOOK_GIVES.remove} Remove blocks!`;
     }

@@ -13,6 +13,8 @@ import { rewardLabel, type Milestone } from "@/lib/unlocks";
 type Props = {
   status: "won" | "lost";
   stars: number;
+  /** A power-up was used: one star was taken off. */
+  starLost?: boolean;
   moves: number;
   elapsed: number;
   reason?: string;
@@ -30,6 +32,7 @@ type Props = {
 export function CompleteOverlay({
   status,
   stars,
+  starLost,
   moves,
   elapsed,
   reason,
@@ -103,7 +106,13 @@ export function CompleteOverlay({
                 </motion.div>
               ))}
             </div>
-            {coinsEarned !== undefined && (
+            {starLost && (
+              <p className="-mt-4 mb-4 text-sm text-muted-foreground" data-testid="star-lost">
+                −1 star for using a power-up
+              </p>
+            )}
+            {/* Coins line only when coins were earned (no "beat your best" nudge). */}
+            {coinsEarned !== undefined && coinsEarned > 0 && (
               <motion.div
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -112,11 +121,7 @@ export function CompleteOverlay({
                 data-testid="coins-earned"
               >
                 <Coins className="w-5 h-5" />
-                {coinsEarned > 0 ? (
-                  <span className="text-lg">+{doubled ? coinsEarned * 2 : coinsEarned} coins{doubled ? " (doubled!)" : ""}</span>
-                ) : (
-                  <span className="text-sm text-muted-foreground italic">Beat your best stars to earn more coins</span>
-                )}
+                <span className="text-lg">+{doubled ? coinsEarned * 2 : coinsEarned} coins{doubled ? " (doubled!)" : ""}</span>
               </motion.div>
             )}
             {coinsEarned !== undefined && coinsEarned > 0 && !doubled && (

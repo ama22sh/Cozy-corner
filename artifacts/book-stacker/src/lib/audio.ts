@@ -27,9 +27,9 @@ const BASE = (import.meta.env.BASE_URL ?? "/").replace(/\/?$/, "/");
 /** The two background tracks the player chooses between in Settings. */
 /** Background music: royalty-free tracks from Pixabay (Pixabay Content License). */
 export const MUSIC_TRACKS = {
-  coffee: { label: "Coffee Shop Jazz", file: "audio/music/coffee-shop-jazz-pixabay.mp3" },
-  cozy: { label: "Cozy Coffee", file: "audio/music/cozy-coffee.mp3" },
-  fog: { label: "Jazz Piano Fog", file: "audio/music/jazz-piano-fog.mp3" },
+  coffee: { label: "Track 1", file: "audio/music/coffee-shop-jazz-pixabay.mp3" },
+  cozy: { label: "Track 2", file: "audio/music/cozy-coffee.mp3" },
+  fog: { label: "Track 3", file: "audio/music/jazz-piano-fog.mp3" },
 } as const;
 export type MusicTrack = keyof typeof MUSIC_TRACKS;
 /** Volume sliders sit at this by default; it gives the levels above. */
@@ -53,9 +53,10 @@ const SFX = {
   pick: { files: ["pick-a", "pick-c", "pick-d"], db: -33, max: 0.55 },
   place: { files: ["place-a", "place-b"], db: -27, max: 0.6 },
   invalid: { files: ["invalid"], db: -33, max: 0.9 },
-  perfect: { files: ["perfect"], db: -29, max: 1.8 },
-  win: { files: ["win"], db: -27, max: 2.6 },
-  lose: { files: ["lose"], db: -30, max: 2.2 },
+  // Win, lose and perfect (also the purchase sounds) a little louder: +3 dB.
+  perfect: { files: ["perfect"], db: -26, max: 1.8 },
+  win: { files: ["win"], db: -24, max: 2.6 },
+  lose: { files: ["lose"], db: -27, max: 2.2 },
   bookOpen: { files: ["book-open"], db: -31, max: 1.2 },
   pageFlip: { files: ["page-flip"], db: -34, max: 1.0 },
   correct: { files: ["correct"], db: -29, max: 1.5 },
@@ -205,6 +206,19 @@ class AudioEngine {
     return this.sfxOn;
   }
 
+  /**
+   * When a new sound should start. Phones run the audio with a large buffer, so
+   * "now" on the audio clock can already be past by the time a sound is
+   * scheduled: its fade-in is then skipped and it starts at full volume (heard
+   * as a pop or burst). Starting a little ahead keeps every fade-in. Returns
+   * null while the audio is still waking up (after a pause or on first touch):
+   * sounds queued then would all play together on resume, so they are dropped.
+   */
+  private startTime(ctx: AudioContext): number | null {
+    if (ctx.state !== "running") return null;
+    return ctx.currentTime + 0.02;
+  }
+
   /** Lazy-init on first user gesture. Always tries to resume. */
   private ensure(): AudioContext | null {
     if (!AudioCtor) return null;
@@ -285,6 +299,8 @@ class AudioEngine {
     const file = def.files[Math.floor(Math.random() * def.files.length)];
     const clip = this.buffers.get(file);
     if (!clip) return false;
+    const t = this.startTime(ctx);
+    if (t === null) return true; // still waking up: skip rather than pile up
     // Don't stack the same sound on itself when events fire in quick bursts.
     const nowMs = performance.now();
     const last = this.lastPlayed.get(name) ?? 0;
@@ -302,7 +318,6 @@ class AudioEngine {
     const dur = Math.min(clip.end - clip.start, def.max) / rate;
     const fadeOut = Math.min(0.25, dur * 0.35);
     const g = ctx.createGain();
-    const t = ctx.currentTime;
     // Short fade-in so the start never clicks; a soft fade at the end.
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(level, t + 0.01);
@@ -324,10 +339,11 @@ class AudioEngine {
     if (!this.sfxOn) return;
     const ctx = this.ensure();
     if (!ctx || !this.sfxGain) return;
+    const now = this.startTime(ctx);
+    if (now === null) return; // still waking up: skip rather than pile up
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = opts.type ?? "sine";
-    const now = ctx.currentTime;
     osc.frequency.setValueAtTime(opts.freq, now);
     if (opts.endFreq) {
       osc.frequency.exponentialRampToValueAtTime(

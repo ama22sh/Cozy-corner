@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { ArrowLeft, Coins, Hammer, Lightbulb, Move } from "lucide-react";
-import { POWERUP_PRICES, buyPowerUp, usePowerUpStock, type PowerUpKind } from "@/lib/powerups";
+import { POWERUP_PRICES, POWERUPS_PER_NOTE, buyPowerUp, usePowerUpStock, type PowerUpKind } from "@/lib/powerups";
 import { Button } from "@/components/ui/button";
 import { BooksMeter, LifeBooksArt } from "@/components/BooksMeter";
 import { MagicBookShop } from "@/components/MagicBookShop";
 import { NoteIcon, PriceButtons, WalletPill } from "@/components/Currency";
 import { BOOK_PRICES, MAX_BOOKS, buyBooks, useLives } from "@/lib/lives";
-import { useWallet, type Currency, type Price } from "@/lib/wallet";
+import { NOTE_TRADES, tradeCoinsForNotes, useWallet, type Currency, type Price } from "@/lib/wallet";
 import { BILLING_READY, PACKS, formatUsd, purchasePack, type Pack } from "@/lib/billing";
 import { SHOW_TEST_TOOLS } from "@/lib/unlocks";
 import { audio } from "@/lib/audio";
@@ -62,7 +62,19 @@ export default function Shop() {
     if (buyPowerUp(kind, currency)) {
       audio.win();
       const name = { hint: "Hint", move: "Move", remove: "Remove block" }[kind];
-      setMessage(`+1 ${name} added!`);
+      const n = currency === "notes" ? POWERUPS_PER_NOTE : 1;
+      setMessage(`+${n} ${name}${n > 1 ? "s" : ""} added!`);
+    }
+  };
+
+  const trade = (notes: number, coins: number) => {
+    if (wallet.coins < coins) {
+      audio.click();
+      return setMessage(`You need ${coins - wallet.coins} more coins.`);
+    }
+    if (tradeCoinsForNotes(notes, coins)) {
+      audio.perfect();
+      setMessage(`+${notes} note${notes === 1 ? "" : "s"} added!`);
     }
   };
 
@@ -146,6 +158,31 @@ export default function Shop() {
               </button>
             ))}
           </div>
+          {cur === "notes" && (
+            <>
+              <div className="text-sm text-muted-foreground font-serif italic mt-4 mb-2">…or trade your coins for notes</div>
+              <div className="grid grid-cols-3 gap-3">
+                {NOTE_TRADES.map((t) => (
+                  <button
+                    key={t.notes}
+                    type="button"
+                    onClick={() => trade(t.notes, t.coins)}
+                    className="rounded-lg border-2 border-primary/40 bg-card p-4 flex flex-col items-center gap-3 transition-transform hover:-translate-y-0.5 hover:border-primary/70"
+                    data-testid={`trade-notes-${t.notes}`}
+                  >
+                    <div className="flex items-center gap-1.5 font-serif text-2xl text-primary">
+                      <NoteIcon size={17} />
+                      {t.notes}
+                    </div>
+                    <div className="price-shine w-full rounded-md py-2 text-sm font-semibold bg-primary text-primary-foreground border border-primary flex items-center justify-center gap-1">
+                      <Coins className="w-3.5 h-3.5" />
+                      {t.coins.toLocaleString()}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       ))}
       {!BILLING_READY && (
@@ -192,7 +229,7 @@ export default function Shop() {
               You have {stock[p.kind]}
             </div>
             <div className="w-full mt-1">
-              <PriceButtons price={POWERUP_PRICES[p.kind]} onPick={(c) => buyPU(p.kind, c)} testId={`button-buy-${p.kind}`} />
+              <PriceButtons price={POWERUP_PRICES[p.kind]} notesExtra={`×${POWERUPS_PER_NOTE}`} onPick={(c) => buyPU(p.kind, c)} testId={`button-buy-${p.kind}`} />
             </div>
           </div>
         ))}

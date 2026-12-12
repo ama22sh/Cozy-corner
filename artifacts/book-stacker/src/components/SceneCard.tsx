@@ -2,6 +2,7 @@
  * Picture card for Discovery and Puzzle level lists: the scene on top, a
  * dark panel below with the title, stats and a round gold play button.
  */
+import { SlowSpinner } from "@/components/SlowSpinner";
 import { useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
 import { Play } from "lucide-react";
@@ -43,6 +44,7 @@ export function SceneCard({
     >
       {/* Picture */}
       <div className="relative overflow-hidden bg-[#1a0f07]" style={{ aspectRatio: aspect }}>
+        {!loaded && <SlowSpinner />}
         <img
           src={picture}
           alt=""

@@ -445,7 +445,8 @@
   /* A book picked up from the tray grows from its tray size to its shelf
      size around the point you grabbed, instead of snapping. */
   @keyframes ghost-grow {
-    from { transform: scale(var(--ghost-from, 1)); }
+    /* From where the book sat in the books column, to under the finger. */
+    from { transform: translate(var(--ghost-dx, 0px), var(--ghost-dy, 0px)) scale(var(--ghost-from, 1)); }
     to   { transform: scale(1); }
   }
   .ghost-grow {
@@ -1075,6 +1076,10 @@ html, body {
    stack in the list is its own small picture that just slides into place. */
 @media (pointer: coarse) {
   .shelf-scroll, .tray-scroll { will-change: scroll-position; }
+  /* A tall cupboard's contents and its scroll gauge are each painted once as
+     their own picture, so a scroll just slides them: measured on a Galaxy A9,
+     the phone was repainting the cupboard on every scroll step (100+ ms). */
+  .shelf-scroll > .shelf-layer, .shelf-thumb { will-change: transform; }
   [data-tray-item] { will-change: transform; }
 }
 
@@ -1118,3 +1123,25 @@ html, body {
 .tut-tap { color: #fff6dc; filter: drop-shadow(0 2px 4px rgba(0,0,0,.8)); will-change: transform; animation: tut-tap 1.3s ease-in-out infinite; }
 @keyframes tut-tap { 0%, 100% { transform: translate(-30%, -10%) scale(1); } 45% { transform: translate(-30%, -10%) scale(.82); } }
 @media (prefers-reduced-motion: reduce) { .tut-tap { animation: none; transform: translate(-30%, -10%); } }
+
+/* Loading spinner that appears only when something takes longer than expected
+   (components/SlowSpinner.tsx). Opacity and transform only: they keep
+   animating while the page is busy. */
+.slow-spinner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 9999px;
+  border: 3px solid rgba(255, 225, 170, 0.18);
+  border-top-color: hsl(var(--primary));
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity, transform;
+  animation: slow-spinner-in 300ms ease forwards, slow-spinner-turn 0.9s linear infinite;
+}
+@keyframes slow-spinner-in {
+  to { opacity: 1; }
+}
+@keyframes slow-spinner-turn {
+  to { transform: rotate(360deg); }
+}

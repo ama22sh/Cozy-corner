@@ -27,14 +27,15 @@ export type Pack = {
 };
 
 export const PACKS: Pack[] = [
-  { id: "coins-s", productId: "coins_500", currency: "coins", amount: 500, usd: 0.99 },
-  { id: "coins-m", productId: "coins_1200", currency: "coins", amount: 1200, usd: 1.99, tag: "+20%" },
-  { id: "coins-l", productId: "coins_3500", currency: "coins", amount: 3500, usd: 4.99, tag: "Popular" },
-  { id: "coins-xl", productId: "coins_8000", currency: "coins", amount: 8000, usd: 9.99, tag: "Best value" },
-  { id: "notes-s", productId: "notes_5", currency: "notes", amount: 5, usd: 0.99 },
-  { id: "notes-m", productId: "notes_12", currency: "notes", amount: 12, usd: 1.99, tag: "+20%" },
-  { id: "notes-l", productId: "notes_35", currency: "notes", amount: 35, usd: 4.99, tag: "Popular" },
-  { id: "notes-xl", productId: "notes_80", currency: "notes", amount: 80, usd: 9.99, tag: "Best value" },
+  // About 300 coins or 1 note per dollar, with more per dollar in the bigger packs.
+  { id: "coins-s", productId: "coins_300", currency: "coins", amount: 300, usd: 0.99 },
+  { id: "coins-m", productId: "coins_650", currency: "coins", amount: 650, usd: 1.99, tag: "+8%" },
+  { id: "coins-l", productId: "coins_1750", currency: "coins", amount: 1750, usd: 4.99, tag: "Popular" },
+  { id: "coins-xl", productId: "coins_3800", currency: "coins", amount: 3800, usd: 9.99, tag: "Best value" },
+  { id: "notes-s", productId: "notes_1", currency: "notes", amount: 1, usd: 0.99 },
+  { id: "notes-m", productId: "notes_2", currency: "notes", amount: 2, usd: 1.99 },
+  { id: "notes-l", productId: "notes_6", currency: "notes", amount: 6, usd: 4.99, tag: "Popular" },
+  { id: "notes-xl", productId: "notes_13", currency: "notes", amount: 13, usd: 9.99, tag: "Best value" },
 ];
 
 export const formatUsd = (usd: number) => `$${usd.toFixed(2)}`;

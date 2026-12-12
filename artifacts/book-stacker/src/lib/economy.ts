@@ -160,19 +160,31 @@ export function recordQuizResult(score: number): Economy {
   return e;
 }
 
-/** Coins for a first clear, plus per star earned. */
-export const LEVEL_CLEAR_COINS = 10;
-export const COINS_PER_STAR = 5;
+/**
+ * A level's full reward (first clear with 3 stars): 50 coins on level 1,
+ * rising evenly to 300 on the last level. 40% of it is for clearing, 20% per star.
+ */
+export function levelCoinTotal(levelId: number, totalLevels: number): number {
+  const t = totalLevels > 1 ? (levelId - 1) / (totalLevels - 1) : 0;
+  return 50 + Math.min(1, Math.max(0, t)) * 250;
+}
+const round5 = (n: number) => Math.round(n / 5) * 5;
 
 /**
  * Pays out for a won level. Only progress pays: a first clear earns the
  * clear bonus plus every star; a replay earns only for stars beyond the
  * previous best, so easy levels can't be farmed for coins.
  */
-export function rewardLevel(prevStars: number | null, stars: number): number {
+export function rewardLevel(
+  levelId: number,
+  totalLevels: number,
+  prevStars: number | null,
+  stars: number,
+): number {
+  const total = levelCoinTotal(levelId, totalLevels);
   const first = prevStars === null;
   const newStars = Math.max(0, stars - (prevStars ?? 0));
-  const coins = (first ? LEVEL_CLEAR_COINS : 0) + newStars * COINS_PER_STAR;
+  const coins = (first ? round5(total * 0.4) : 0) + newStars * round5(total * 0.2);
   if (coins > 0) addCoins(coins);
   return coins;
 }

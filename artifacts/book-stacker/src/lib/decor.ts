@@ -38,7 +38,9 @@ export const CABINET_STYLES: Record<Theme, CabinetStyle[]> = {
   forest: [
     { id: "emerald", label: "Emerald", swatch: ["#2a5a3c", "#174530", "#0f3322"] },
     { id: "moss", label: "Moss", swatch: ["#66753e", "#47552b", "#2f3a1d"], filter: "hue-rotate(28deg) saturate(.75) brightness(1.15)", feature: "style-moss" },
-    { id: "autumn", label: "Autumn", swatch: ["#8a6230", "#6a461f", "#472d13"], filter: "hue-rotate(-105deg) saturate(.95) brightness(1.15)", feature: "style-autumn" },
+    // Was "Autumn" (orange, didn't suit the theme). Same id and unlock, so
+    // players who picked or earned it get Jade.
+    { id: "autumn", label: "Jade", swatch: ["#2c706a", "#1b5753", "#123f3c"], filter: "hue-rotate(30deg) saturate(.95) brightness(1.2)", feature: "style-autumn" },
     { id: "nightpine", label: "Night pine", swatch: ["#1c3828", "#102c1f", "#0a2017"], filter: "brightness(.6) saturate(.8)", feature: "style-nightpine" },
   ],
 };

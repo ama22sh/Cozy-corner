@@ -8,8 +8,25 @@
  * lags behind the real one while the cover goes up) and the cover to draw.
  */
 import { useLayoutEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { useLocation } from "wouter";
 import { GameLogo } from "@/components/GameLogo";
+import { SlowSpinner } from "@/components/SlowSpinner";
+import { GAME_DESIGN, MENU_DESIGN, setDesignSize } from "@/lib/appScale";
+
+/** The puzzle board and Decorations (the same room) need a bigger design window than the menus. */
+const sizeFor = (path: string) => (path.startsWith("/play/") || path.startsWith("/decorations") ? GAME_DESIGN : MENU_DESIGN);
+
+/**
+ * Shows a page: switches the app's size for it in the same step, so the page
+ * being left is never drawn at the next page's size (seen as a zoom on slow phones).
+ */
+function showAt(path: string, setShown: (p: string) => void) {
+  setDesignSize(sizeFor(path));
+  // Draw the new page right now, in this same step: left to React's usual
+  // timing, a slow phone could paint the old page at the new size first.
+  flushSync(() => setShown(path));
+}
 import { levels } from "@/game/levels";
 
 /** Pages that open behind the cover. */
@@ -38,28 +55,44 @@ export function afterPaint(fn: () => void) {
   setTimeout(go, 150);
 }
 
-export type Cover = { title: string; sub: string; leaving: boolean } | null;
+/** `quick`: any other screen. Nothing shows unless building it runs long; then a spinner fades in. */
+export type Cover = { title: string; sub: string; leaving: boolean; quick?: boolean } | null;
 
 export function useCoveredLocation(): [string, Cover] {
   const [location] = useLocation();
   const [shown, setShown] = useState(location);
   const [cover, setCover] = useState<Cover>(null);
 
+  // The first page shown: its size before it's drawn.
+  useLayoutEffect(() => {
+    setDesignSize(sizeFor(location));
+    // Only on the first page; later pages switch size in showAt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useLayoutEffect(() => {
     if (location === shown) return;
-    if (!covered(location)) {
-      // Leaving a level (or any other page): straight there.
-      setShown(location);
-      setCover(null);
-      return;
-    }
     let alive = true;
+    if (!covered(location)) {
+      // Any other page: put up the (still invisible) wait spinner first, then
+      // build the page. On a slow phone the spinner fades in while it builds,
+      // instead of the screen just freezing.
+      setCover({ title: "", sub: "", leaving: false, quick: true });
+      afterPaint(() => {
+        if (!alive) return;
+        showAt(location, setShown);
+        afterPaint(() => alive && setCover((c) => (c?.quick ? null : c)));
+      });
+      return () => {
+        alive = false;
+      };
+    }
     const t0 = performance.now();
     setCover({ ...labelFor(location), leaving: false });
     // Cover first, then build the page under it, then let the page settle.
     afterPaint(() => {
       if (!alive) return;
-      setShown(location);
+      showAt(location, setShown);
       afterPaint(() => {
         if (!alive) return;
         setTimeout(() => {
@@ -81,6 +114,14 @@ export function useCoveredLocation(): [string, Cover] {
 
 export function PageCover({ cover }: { cover: Cover }) {
   if (!cover) return null;
+  if (cover.quick) {
+    // Catches taps during the switch, so a second tap can't open something else.
+    return (
+      <div className="fixed inset-0 z-[70]" data-testid="page-wait">
+        <SlowSpinner size={44} delayMs={350} />
+      </div>
+    );
+  }
   return (
     <div
       className="fixed inset-0 z-[70] flex flex-col items-center justify-center px-4"

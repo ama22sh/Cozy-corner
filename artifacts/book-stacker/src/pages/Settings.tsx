@@ -8,14 +8,9 @@ import { AVATARS, saveAvatar, useAvatar } from "@/lib/profile";
 import { readState } from "@/lib/cloud";
 import { adPrivacyAvailable, openAdPrivacyOptions } from "@/lib/ads";
 import { syncNow, useCloudStatus } from "@/lib/cloud";
-import { applySkin, currentSkin, usePageSkin, type Skin } from "@/lib/skin";
+import { applySkin, usePageSkin } from "@/lib/skin";
 
-/** Profile band and picture ring colours per theme: band, its thin trim, and the badge. */
-const PROFILE_LOOK: Record<Skin, { band: string; trim: string; badge: string; badgeText: string }> = {
-  classic: { band: "#8a3a2e", trim: "#e9c46a", badge: "#e9c46a", badgeText: "#3b2414" },
-  ocean: { band: "#1d4f86", trim: "#cfe3f7", badge: "#cfe3f7", badgeText: "#0b2f5c" },
-  forest: { band: "#1f5e3b", trim: "#e2c97e", badge: "#e2c97e", badgeText: "#123d27" },
-};
+import { perfMeterOn, setPerfMeter } from "@/components/PerfMeter";
 import { playerTitle, resetClaimedRewards, setDevUnlockAll, SHOW_TEST_TOOLS, useUnlocks } from "@/lib/unlocks";
 
 import { Button } from "@/components/ui/button";
@@ -49,6 +44,7 @@ export default function Settings() {
   // off they stay hidden until the "Settings" title is tapped 5 times.
   const [titleTaps, setTitleTaps] = useState(0);
   const showDev = SHOW_TEST_TOOLS || titleTaps >= 5 || devUnlockAll;
+  const [meter, setMeter] = useState(perfMeterOn);
 
   /** Save audio settings and hear the change straight away. */
   const setAudio = (s: Parameters<typeof updateSettings>[0]) => {
@@ -120,6 +116,15 @@ export default function Settings() {
               <Wrench className="w-4 h-4" /> Testing
             </h2>
             <div className="space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="font-serif">Smoothness meter</div>
+                  <div className="text-xs text-muted-foreground">
+                    Shows frames per second in the corner, and how smooth each cupboard scroll was.
+                  </div>
+                </div>
+                <Switch checked={meter} onCheckedChange={(v) => { setPerfMeter(v); setMeter(v); }} data-testid="switch-perf-meter" />
+              </div>
               <div className="flex items-center justify-between gap-4">
                 <div>
                   <div className="font-serif">Unlock everything</div>
@@ -386,41 +391,35 @@ function ProfileCard() {
   const account = readState()?.account ?? null;
   const name = account?.displayName ?? account?.email ?? "Guest";
   const rank = playerTitle();
-  const look = PROFILE_LOOK[currentSkin()];
   return (
-    <div className="relative" data-testid="profile" data-look={currentSkin()}>
-      {/* A simple band in the theme's colour behind the picture and name, with a thin trim. */}
+    <div className="relative" data-testid="profile">
+      {/* Picture and name, in the same colour as the "Profile" heading (no band). */}
       <div className="relative flex items-center min-h-[104px]">
-        <div
-          aria-hidden
-          className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-14 rounded-full pointer-events-none"
-          style={{ background: look.band, borderTop: `1px solid ${look.trim}`, borderBottom: `1px solid ${look.trim}` }}
-          data-testid="profile-band"
-        />
         <button
           type="button"
           onClick={() => setPicking((v) => !v)}
-          className="relative z-10 w-24 h-24 shrink-0 rounded-full grid place-items-center text-5xl shadow-md transition hover:scale-105"
-          style={{ background: avatar.bg, border: `2px solid ${look.trim}` }}
+          className="relative z-10 w-24 h-24 shrink-0 grid place-items-center text-6xl transition hover:scale-105"
+          style={{ filter: "drop-shadow(0 3px 4px rgba(0,0,0,.35))" }}
           aria-label={`Profile picture: ${avatar.name}. Tap to change.`}
           aria-expanded={picking}
           data-testid="profile-avatar"
         >
           {avatar.emoji}
-          <span className="absolute bottom-0.5 right-0.5 w-7 h-7 rounded-full grid place-items-center shadow" style={{ background: look.badge, color: look.badgeText }}>
+          <span className="absolute bottom-0.5 right-0.5 w-7 h-7 rounded-full grid place-items-center shadow" style={{ background: "hsl(var(--primary))", color: "hsl(var(--primary-foreground))" }}>
             <Pencil className="w-3.5 h-3.5" />
           </span>
         </button>
-        <div className="relative z-10 min-w-0 pl-4 pr-4">
-          <div className="font-display text-2xl truncate text-white" data-testid="profile-name">
-            {name}
-          </div>
-          <div className="flex items-center gap-2 flex-wrap text-sm text-white/85">
-            <span className="inline-flex items-center gap-1" data-testid="profile-title">
-              <Trophy className="w-3.5 h-3.5" style={{ color: look.trim }} /> {rank.title}
+        <div className="relative z-10 min-w-0 flex-1 pl-4 pr-2">
+          {/* Name on the left, rank on the far side of the same row. */}
+          <div className="flex items-center gap-3 text-primary">
+            <div className="font-display text-2xl truncate min-w-0" data-testid="profile-name">
+              {name}
+            </div>
+            <span className="ml-auto shrink-0 inline-flex items-center gap-1 text-sm" data-testid="profile-title">
+              <Trophy className="w-3.5 h-3.5" /> {rank.title}
             </span>
-            {!account && <span className="text-xs text-white/70">· Not signed in</span>}
           </div>
+          {!account && <div className="text-xs text-primary opacity-75">Not signed in</div>}
         </div>
       </div>
       {picking && (
@@ -439,7 +438,7 @@ function ProfileCard() {
                   setPicking(false);
                 }}
                 className="aspect-square rounded-full grid place-items-center text-3xl transition hover:scale-105"
-                style={{ background: a.bg, border: a.id === avatar.id ? `2px solid ${look.trim}` : "2px solid transparent" }}
+                style={{ border: a.id === avatar.id ? "2px solid hsl(var(--primary))" : "2px solid transparent", background: a.id === avatar.id ? "hsl(var(--primary) / .12)" : undefined }}
                 data-testid={`avatar-${a.id}`}
               >
                 {a.emoji}

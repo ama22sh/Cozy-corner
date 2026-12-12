@@ -6,7 +6,7 @@
 import { Spine, leatherFor, iconFor, type Leather } from "./Book";
 import type { BookData } from "@/game/types";
 import type { Quote } from "@/game/quotes";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 
 type U = { u: number };
 
@@ -260,49 +260,147 @@ const PAPER = {
   blue: { l: ["#8fb6dc", "#d6e8f8", "#aecbea"], r: ["#9ec2e4", "#e8f2fc", "#bcd6ef"], block: "#cfe2f5", edge: "#8fb3d6", spine: "#5a8cc4", ink: "#3f6a96" },
 };
 
+/**
+ * Points along the right page's top edge (a cubic curve), moved `dy` down and
+ * kept between x0 and x1: one line of "text" that follows the page's bow.
+ */
+function pageLine(dy: number, x0: number, x1: number, mirror: boolean): string {
+  // Right page top edge: M135 28 C166 12 208 8 248 14
+  const P = [
+    [135, 28],
+    [166, 12],
+    [208, 8],
+    [248, 14],
+  ];
+  const pts: string[] = [];
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60;
+    const m = 1 - t;
+    const x = m * m * m * P[0][0] + 3 * m * m * t * P[1][0] + 3 * m * t * t * P[2][0] + t * t * t * P[3][0];
+    // Lower lines flatten a little as the page settles toward the table.
+    const y = m * m * m * P[0][1] + 3 * m * m * t * P[1][1] + 3 * m * t * t * P[2][1] + t * t * t * P[3][1];
+    if (x < x0 || x > x1) continue;
+    const yy = y + dy - (y - 14) * (dy / 140);
+    const xx = mirror ? 270 - x : x;
+    pts.push(`${xx.toFixed(1)} ${yy.toFixed(1)}`);
+  }
+  return pts.length > 1 ? `M${pts.join(" L")}` : "";
+}
+
+/** The height of a text line (see pageLine) at x on the right page. */
+function pageY(dy: number, x: number): number {
+  const d = pageLine(dy, x - 1.5, x + 1.5, false).match(/[d.]+ ([d.]+)/);
+  return d ? Number(d[1]) : 14 + dy;
+}
+
+/** One page of writing: a short heading, then paragraphs with indents and ragged ends. */
+type PageText = { heading?: boolean; lines: { dy: number; indent?: number; end?: number }[] };
+const RIGHT_TEXT: PageText = {
+  heading: true,
+  lines: [
+    { dy: 22, indent: 8 },
+    { dy: 28.5 },
+    { dy: 35 },
+    { dy: 41.5, end: 0.55 },
+    { dy: 50, indent: 8 },
+    { dy: 56.5 },
+    { dy: 63 },
+    { dy: 69.5, end: 0.7 },
+  ],
+};
+const LEFT_TEXT: PageText = {
+  lines: [
+    { dy: 12 },
+    { dy: 18.5 },
+    { dy: 25, end: 0.6 },
+    { dy: 33.5, indent: 8 },
+    { dy: 40 },
+    { dy: 46.5 },
+    { dy: 53 },
+    { dy: 59.5, end: 0.45 },
+    { dy: 68, indent: 8 },
+    { dy: 74.5, end: 0.8 },
+  ],
+};
+
 export function OpenBook({ u, cover = "#3a2010", glow = "#ffd88a", paper = "warm" }: U & { cover?: string; glow?: string; paper?: keyof typeof PAPER }) {
   const pp = PAPER[paper];
-  const lines = Array.from({ length: 9 }, (_, i) => i);
+  const id = useId().replace(/:/g, "");
+  // Text block: a margin from the spine and from the outer edge.
+  const X0 = 150;
+  const X1 = 236;
+  const text = (page: PageText, mirror: boolean) =>
+    page.lines.map((l, i) => {
+      // Lines start at the page's outer side on the left page (it's mirrored),
+      // so there the indent and the ragged end swap ends.
+      const short = (X1 - X0) * (1 - (l.end ?? 1));
+      const x0 = mirror ? X0 + short : X0 + (l.indent ?? 0);
+      const x1 = mirror ? X1 - (l.indent ?? 0) : X1 - short;
+      return <path key={i} d={pageLine(l.dy, x0, x1, mirror)} />;
+    });
   return (
     <svg width={27 * u} height={12 * u} viewBox="0 0 270 120" style={{ overflow: "visible" }}>
       <defs>
-        <linearGradient id="pageL" x1="0" x2="1">
+        <linearGradient id={`${id}pl`} x1="0" x2="1">
           <stop offset="0" stopColor={pp.l[0]} />
           <stop offset=".7" stopColor={pp.l[1]} />
           <stop offset="1" stopColor={pp.l[2]} />
         </linearGradient>
-        <linearGradient id="pageR" x1="0" x2="1">
+        <linearGradient id={`${id}pr`} x1="0" x2="1">
           <stop offset="0" stopColor={pp.r[0]} />
           <stop offset=".25" stopColor={pp.r[1]} />
           <stop offset="1" stopColor={pp.r[2]} />
         </linearGradient>
-        <radialGradient id="pageGlow" cx=".75" cy=".3" r=".8">
-          <stop offset="0" stopColor={glow} stopOpacity=".45" />
+        <radialGradient id={`${id}glow`} cx=".75" cy=".3" r=".8">
+          <stop offset="0" stopColor={glow} stopOpacity=".4" />
           <stop offset="1" stopColor={glow} stopOpacity="0" />
         </radialGradient>
+        {/* The pages dip into the spine: a soft shadow along it on each side. */}
+        <linearGradient id={`${id}gr`} gradientUnits="userSpaceOnUse" x1="135" x2="168" y1="0" y2="0">
+          <stop offset="0" stopColor="#3a2410" stopOpacity=".45" />
+          <stop offset="1" stopColor="#3a2410" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={`${id}gl`} gradientUnits="userSpaceOnUse" x1="135" x2="102" y1="0" y2="0">
+          <stop offset="0" stopColor="#3a2410" stopOpacity=".45" />
+          <stop offset="1" stopColor="#3a2410" stopOpacity="0" />
+        </linearGradient>
       </defs>
       <ellipse cx="135" cy="116" rx="128" ry="5" fill="rgba(0,0,0,.55)" />
       {/* cover + page block */}
       <path d="M6 96 L135 108 L264 96 L262 108 L135 118 L8 108 Z" fill={cover} />
       <path d="M10 92 L135 104 L260 92 L258 101 L135 112 L12 101 Z" fill={pp.block} />
-      <g stroke={pp.edge} strokeWidth=".8" opacity=".6">
-        <path d="M14 96 L135 107 L256 96" />
-        <path d="M14 99 L135 110 L256 99" />
+      <g stroke={pp.edge} strokeWidth=".6" opacity=".55" fill="none">
+        <path d="M14 95 L135 106.5 L256 95" />
+        <path d="M14 97.5 L135 109 L256 97.5" />
+        <path d="M14 100 L135 111 L256 100" />
       </g>
+      {/* the underside of each page where it curves up off the page block */}
+      <path d="M10 92 C50 86 100 88 135 104 Z" fill={pp.edge} />
+      <path d="M260 92 C220 86 170 88 135 104 Z" fill={pp.edge} />
       {/* pages */}
-      <path d="M135 104 C100 88 50 86 10 92 L22 14 C62 8 104 12 135 28 Z" fill="url(#pageL)" />
-      <path d="M135 104 C170 88 220 86 260 92 L248 14 C208 8 166 12 135 28 Z" fill="url(#pageR)" />
-      <path d="M135 104 C170 88 220 86 260 92 L248 14 C208 8 166 12 135 28 Z" fill="url(#pageGlow)" />
-      <path d="M135 28 V104" stroke={pp.spine} strokeWidth="1.2" opacity=".6" />
-      {/* text lines */}
-      <g stroke={pp.ink} strokeWidth="1.4" strokeLinecap="round" opacity=".45">
-        {lines.map((i) => (
-          <path key={`l${i}`} d={`M${34 + i * 1.2} ${28 + i * 7.5} C${70} ${24 + i * 7.5} ${100} ${30 + i * 7.5} ${124} ${38 + i * 7.2}`} />
-        ))}
-        {lines.map((i) => (
-          <path key={`r${i}`} d={`M${146} ${38 + i * 7.2} C${170} ${30 + i * 7.5} ${200} ${24 + i * 7.5} ${236 - i * 1.2} ${28 + i * 7.5}`} />
-        ))}
+      <path d="M135 104 C100 88 50 86 10 92 L22 14 C62 8 104 12 135 28 Z" fill={`url(#${id}pl)`} />
+      <path d="M135 104 C170 88 220 86 260 92 L248 14 C208 8 166 12 135 28 Z" fill={`url(#${id}pr)`} />
+      <path d="M135 104 C170 88 220 86 260 92 L248 14 C208 8 166 12 135 28 Z" fill={`url(#${id}glow)`} />
+      <path d="M135 104 C170 88 220 86 260 92 L248 14 C208 8 166 12 135 28 Z" fill={`url(#${id}gr)`} />
+      <path d="M135 104 C100 88 50 86 10 92 L22 14 C62 8 104 12 135 28 Z" fill={`url(#${id}gl)`} />
+      {/* a page lifting a little at the outer corner of each side */}
+      <path d="M248 14 C252 30 256 60 260 92" stroke={pp.edge} strokeWidth=".7" fill="none" opacity=".5" />
+      <path d="M22 14 C18 30 14 60 10 92" stroke={pp.edge} strokeWidth=".7" fill="none" opacity=".5" />
+      <path d="M135 28 V104" stroke={pp.spine} strokeWidth="1" opacity=".55" />
+      {/* writing: thin lines in paragraphs, following the bow of each page */}
+      <g stroke={pp.ink} strokeWidth=".9" strokeLinecap="round" fill="none" opacity=".4">
+        {text(RIGHT_TEXT, false)}
+        {text(LEFT_TEXT, true)}
       </g>
+      {/* chapter heading on the right page: a short line between two dots */}
+      <g fill={pp.ink} opacity=".55">
+        <path d={pageLine(10, 178, 208, false)} stroke={pp.ink} strokeWidth="1.3" strokeLinecap="round" fill="none" />
+        <circle cx="172" cy={pageY(10, 172)} r="1.1" />
+        <circle cx="214" cy={pageY(10, 214)} r="1.1" />
+      </g>
+      {/* ribbon bookmark from the spine, hanging over the page block */}
+      <path d="M134 30 L134 112 L135.75 109.5 L137.5 112 L137.5 30 Z" fill="#9b2f2f" />
+      <path d="M134 30 L134 112" stroke="#c9564f" strokeWidth=".5" opacity=".8" />
     </svg>
   );
 }
