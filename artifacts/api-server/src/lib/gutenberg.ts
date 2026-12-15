@@ -12,7 +12,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-export type BookCategory = "romance" | "fantasy" | "mystery" | "adventure" | "horror" | "scifi" | "philosophy";
+export type BookCategory = "romance" | "growingup" | "fantasy" | "mystery" | "adventure" | "horror" | "scifi" | "philosophy";
 
 /** The books on offer, with what is known even when the API is down. */
 export const CATALOG: {
@@ -24,16 +24,18 @@ export const CATALOG: {
   spine: string;
   /** Our own short description, shown on the library card. */
   blurb?: string;
+  /** Gutenberg only has a plain generated cover for it: the game draws its own instead. */
+  drawnCover?: boolean;
 }[] = [
   { id: 1342, title: "Pride and Prejudice", author: "Jane Austen", year: 1813, category: "romance", spine: "hsl(345 45% 38%)", blurb: "Quick-witted Elizabeth Bennet and the proud Mr Darcy misjudge each other at every turn, in the most loved comedy of manners in English." },
+  { id: 158, title: "Emma", author: "Jane Austen", year: 1815, category: "romance", spine: "hsl(280 30% 40%)", blurb: "Clever, kind and a little too sure of herself, Emma Woodhouse plays matchmaker for her friends, with very mixed results." },
   { id: 11, title: "Alice's Adventures in Wonderland", author: "Lewis Carroll", year: 1865, category: "fantasy", spine: "hsl(200 55% 40%)", blurb: "A bored afternoon turns strange when Alice follows a hurrying White Rabbit down a hole into a land where nothing makes sense." },
-  { id: 55, title: "The Wonderful Wizard of Oz", author: "L. Frank Baum", year: 1900, category: "fantasy", spine: "hsl(140 45% 32%)", blurb: "A Kansas cyclone carries Dorothy and Toto to the Land of Oz, where a scarecrow, a tin man and a cowardly lion join her on the yellow brick road." },
-  { id: 1661, title: "The Adventures of Sherlock Holmes", author: "Arthur Conan Doyle", year: 1892, category: "mystery", spine: "hsl(220 40% 30%)", blurb: "Twelve cases for the world's greatest detective, from a royal blackmail scandal to a band that is not what it seems." },
-  { id: 120, title: "Treasure Island", author: "Robert Louis Stevenson", year: 1883, category: "adventure", spine: "hsl(30 65% 38%)", blurb: "Young Jim Hawkins finds a pirate's map and sails for buried gold, with the charming and dangerous Long John Silver aboard." },
-  { id: 236, title: "The Jungle Book", author: "Rudyard Kipling", year: 1894, category: "adventure", spine: "hsl(95 40% 30%)", blurb: "Raised by wolves and taught by a bear and a panther, the boy Mowgli must face the tiger Shere Khan, alongside tales of a white seal and a brave mongoose." },
-  { id: 84, title: "Frankenstein", author: "Mary Shelley", year: 1818, category: "horror", spine: "hsl(160 25% 22%)", blurb: "A young scientist builds a living being from the dead, then flees from what he has made, and his creation will not be ignored." },
-  { id: 43, title: "The Strange Case of Dr Jekyll and Mr Hyde", author: "Robert Louis Stevenson", year: 1886, category: "horror", spine: "hsl(0 45% 25%)", blurb: "A London lawyer looks into the link between his respected friend Dr Jekyll and the brutal, mysterious Mr Hyde." },
-  { id: 35, title: "The Time Machine", author: "H. G. Wells", year: 1895, category: "scifi", spine: "hsl(260 35% 35%)", blurb: "A Victorian inventor travels to the year 802,701 and finds humanity split into two very different races." },
+  { id: 45, title: "Anne of Green Gables", author: "L. M. Montgomery", year: 1908, category: "growingup", spine: "hsl(12 55% 42%)", blurb: "A talkative, red-haired orphan arrives by mistake at a quiet farm on Prince Edward Island, and slowly wins over everyone she meets." },
+  { id: 113, title: "The Secret Garden", author: "Frances Hodgson Burnett", year: 1911, category: "growingup", spine: "hsl(120 30% 34%)", blurb: "Lonely Mary Lennox finds the key to a locked, forgotten garden, and as she brings it back to life, it changes her and everyone around her." },
+  { id: 47, title: "Anne of Avonlea", author: "L. M. Montgomery", year: 1909, category: "growingup", spine: "hsl(25 50% 40%)", blurb: "Anne, now sixteen, becomes the village schoolteacher, with new pupils, new neighbours and a pair of lively twins to look after." },
+  { id: 514, title: "Little Women", author: "Louisa May Alcott", year: 1868, category: "growingup", spine: "hsl(330 35% 40%)", blurb: "Meg, Jo, Beth and Amy March grow up together, sharing plays, letters, quarrels and big dreams in their small, loving home." },
+  { id: 1448, title: "Heidi", author: "Johanna Spyri", year: 1881, category: "growingup", spine: "hsl(205 45% 42%)", blurb: "Young Heidi goes to live with her gruff grandfather high in the Swiss Alps, and her cheerful heart changes everyone she meets." , drawnCover: true },
+  { id: 1450, title: "Pollyanna", author: "Eleanor H. Porter", year: 1913, category: "growingup", spine: "hsl(48 60% 40%)", blurb: "An orphan girl plays her \"glad game\", finding something to be glad about in everything, and slowly brightens a whole town." , drawnCover: true },
   { id: 2680, title: "Meditations", author: "Marcus Aurelius", year: 180, category: "philosophy", spine: "hsl(42 45% 35%)", blurb: "A Roman emperor's private notes on duty, calm and how to live well: the founding book of Stoic thought." },
 ];
 
@@ -166,16 +168,22 @@ async function downloadText(id: number): Promise<string> {
   throw new Error(`Could not download book ${id} (${last})`);
 }
 
-/** "CHAPTER I", "Chapter 12.", "LETTER 1", "Stave One"… (any case), with an optional title after. */
-const NAMED_HEADING =
-  /^(?:chapter|book|part|letter|stave|section)\s+(?:[ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b[.:]?(?:\s+.*)?$/i;
+/** Numbers written as words, "one" to "ninety-nine" ("Chapter Twenty-One"). */
+const NUMBER_WORD =
+  "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-(?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)";
+/** "CHAPTER I", "Chapter 12.", "LETTER 1", "Stave One", "CHAPTER TWENTY-ONE"… (any case), with an optional title after. */
+const NAMED_HEADING = new RegExp(
+  `^(?:chapter|book|part|letter|stave|section)\\s+(?:[ivxlcdm]+|\\d+|${NUMBER_WORD})\\b[.:]?(?:\\s+.*)?$`,
+  "i",
+);
 /**
  * "I.", "12", "XII", "I. A SCANDAL IN BOHEMIA", "I The Old Sea-dog at the Admiral Benbow",
- * "THE FIRST BOOK", "INTRODUCTION"… A title after a Roman numeral starts with a capital and
- * does not end like a sentence (so "I said so." is not a heading).
+ * "IV. MR. BADGER", "XI. “LIKE SUMMER TEMPESTS CAME HIS TEARS”", "THE FIRST BOOK",
+ * "INTRODUCTION"… A title after a Roman numeral starts with a capital (or an opening
+ * quote) and does not end like a sentence (so "I said so." is not a heading).
  */
 const NUMBERED_HEADING =
-  /^(?:\d{1,3}\.?|[IVXLC]+\.?(?:\s+[A-Z][\w'’,\-! ]{1,60}[\w!?’])?|THE\s+[A-Z]+\s+BOOK\.?|INTRODUCTION|PREFACE|APPENDIX|NOTES|GLOSSARY|INDEX)$/;
+  /^(?:\d{1,3}\.?|[IVXLC]+\.?(?:\s+[“"]?[A-Z][\w'’,.\-! ]{1,60}[\w!?’”"])?|THE\s+[A-Z]+\s+BOOK\.?|INTRODUCTION|PREFACE|APPENDIX|NOTES|GLOSSARY|INDEX)$/;
 /** A short line in capitals with no sentence end, e.g. "STORY OF THE DOOR" (books whose chapters have only titles). */
 const CAPS_HEADING = /^[A-Z][A-Z'’,.\-! ]{2,48}[A-Z!]\.?$/;
 
@@ -324,18 +332,27 @@ function tidyTitle(t: string): string {
   // "CHAPTER I. Down the Rabbit-Hole" → "Chapter I. Down the Rabbit-Hole"
   if (s !== s.toUpperCase()) return s.replace(/^(CHAPTER|LETTER|BOOK|PART|STAVE|SECTION)\b/, (w) => w.charAt(0) + w.slice(1).toLowerCase());
   const small = new Set(["a", "an", "and", "the", "of", "in", "on", "to", "for", "at", "by", "with"]);
-  return s
-    .toLowerCase()
-    .split(" ")
-    .map((w, i, all) =>
-      /^[ivxlcdm]+\.?$/.test(w)
-        ? w.toUpperCase()
-        : // Small words stay lowercase, except first or right after a number ("XII. The …").
-          i > 0 && small.has(w) && !/^[ivxlcdm\d]+\.?$/.test(all[i - 1])
-          ? w
-          : w.charAt(0).toUpperCase() + w.slice(1),
-    )
-    .join(" ");
+  const isNumber = new RegExp(`^(?:[ivxlcdm\\d]+|${NUMBER_WORD})\\.?$`, "i");
+  return (
+    s
+      .toLowerCase()
+      .split(" ")
+      .map((w, i, all) =>
+        /^[ivxlcdm]+\.?$/.test(w) || /^(?:\p{L}\.)+\p{L}?$/u.test(w)
+          ? // Roman numerals and initials ("P.C.") in capitals.
+            w.toUpperCase()
+          : // Small words stay lowercase, except first or right after a number ("XII. The …").
+            i > 0 && small.has(w) && !isNumber.test(all[i - 1])
+            ? w
+            : // Capitalise the first letter, after any opening quote ("“like" → "“Like").
+              w.replace(/^([“"‘']?)(\p{L})/u, (_, q: string, c: string) => q + c.toUpperCase()),
+      )
+      .join(" ")
+      // "Chapter One Playing Pilgrims" → "Chapter One: Playing Pilgrims".
+      .replace(new RegExp(`^((?:Chapter|Book|Part|Letter|Stave|Section) ${NUMBER_WORD}) (?=\\S)`, "i"), "$1: ")
+      // "Twenty-one" → "Twenty-One".
+      .replace(/(ty)-(\p{Ll})/gu, (_, a: string, b: string) => `${a}-${b.toUpperCase()}`)
+  );
 }
 
 const textMemo = new Map<number, Promise<BookText>>();
@@ -362,6 +379,7 @@ const coverMemo = new Map<number, Promise<Buffer | null>>();
 
 /** A book's cover image (JPEG) from Gutenberg or a mirror, cached on disk; null when none answers. */
 export function getCover(id: number): Promise<Buffer | null> {
+  if (CATALOG.find((b) => b.id === id)?.drawnCover) return Promise.resolve(null);
   const memo = coverMemo.get(id);
   if (memo) return memo;
   const job = (async () => {

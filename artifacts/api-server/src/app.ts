@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { tokenKey } from "./lib/auth";
 
 const app: Express = express();
 const isProduction = process.env.NODE_ENV === "production";
@@ -40,15 +41,31 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 // call the API (the Android app's pages have no origin at all).
 app.use(cors({ credentials: false }));
 
-/** Every route: a generous ceiling per IP address that only floods reach. */
+/*
+ * Every route, two ceilings that only floods reach:
+ *  - per player (their sign-in token): an active player makes about 30 requests in 15 minutes;
+ *  - per IP address, much higher, because mobile networks put hundreds of phones
+ *    behind one address (carrier NAT). It still stops one machine flooding the server,
+ *    including with made-up tokens.
+ */
+const slowDown = { error: "Too many requests. Please slow down and try again shortly." };
 app.use(
   "/api",
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10_000,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: slowDown,
+  }),
   rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 600,
     standardHeaders: "draft-8",
     legacyHeaders: false,
-    message: { error: "Too many requests. Please slow down and try again shortly." },
+    skip: (req) => tokenKey(req) === null,
+    keyGenerator: (req) => tokenKey(req) ?? "none",
+    message: slowDown,
   }),
 );
 

@@ -10,7 +10,7 @@
  * reset codes expire, work once and die after 5 wrong tries; a password
  * change or reset signs out other devices.
  */
-import { Router, type IRouter, type Request } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { eq } from "drizzle-orm";
 import { z } from "zod/v4";
@@ -49,7 +49,8 @@ function parse<T>(schema: z.ZodType<T>, req: Request): { ok: true; data: T } | {
 }
 
 /* ───────────── Limits on guessing ───────────── */
-const limit = (windowMin: number, max: number, message: string, key?: (req: Request) => string, skipOk = false) =>
+type KeyFn = (req: Request, res: Response) => string;
+const limit = (windowMin: number, max: number, message: string, key?: KeyFn, skipOk = false) =>
   rateLimit({
     windowMs: windowMin * 60 * 1000,
     limit: max,
@@ -62,14 +63,26 @@ const limit = (windowMin: number, max: number, message: string, key?: (req: Requ
 const emailKey = (prefix: string) => (req: Request) =>
   `${prefix}:${String((req.body as { email?: unknown })?.email ?? "").trim().toLowerCase()}`;
 
+/** Per signed-in player; use after requirePlayer. */
+const playerKey = (prefix: string): KeyFn => (_req, res) => `${prefix}:${String(res.locals.playerId)}`;
+
+/*
+ * Per-IP limits are loose: a mobile network can put hundreds of phones behind
+ * one address. The tight limits count per player or per email instead.
+ */
 const tooMany = "Too many tries. Please wait a few minutes and try again.";
-const registerIpLimit = limit(60, 10, "Too many new accounts from this network. Please try again later.");
-const loginIpLimit = limit(15, 30, tooMany, undefined, true);
+const registerIpLimit = limit(60, 150, "Too many new accounts from this network. Please try again later.");
+const registerPlayerLimit = limit(60, 10, tooMany, playerKey("register"));
+const loginIpLimit = limit(15, 150, tooMany, undefined, true);
 const loginEmailLimit = limit(15, 10, tooMany, emailKey("login"), true);
-const codeSendIpLimit = limit(15, 5, tooMany);
+const passwordChangePlayerLimit = limit(15, 10, tooMany, playerKey("pwchange"), true);
+const codeSendIpLimit = limit(15, 60, tooMany);
+const codeSendPlayerLimit = limit(15, 5, tooMany, playerKey("codesend"));
 const forgotEmailLimit = limit(60, 3, tooMany, emailKey("forgot"));
-const codeCheckIpLimit = limit(15, 20, tooMany);
-const googleIpLimit = limit(15, 30, tooMany);
+const codeCheckIpLimit = limit(15, 150, tooMany);
+const resetEmailLimit = limit(15, 20, tooMany, emailKey("reset"));
+const googleIpLimit = limit(15, 200, tooMany);
+const googlePlayerLimit = limit(15, 30, tooMany, playerKey("google"));
 
 /* ───────────── Helpers ───────────── */
 async function accountOf(playerId: string) {
@@ -153,7 +166,7 @@ router.patch("/me", requirePlayer, async (req, res) => {
  * POST /api/auth/register — { email, password, displayName? }. Turns the
  * signed-in guest into an account (same player, so all progress stays).
  */
-router.post("/auth/register", registerIpLimit, requirePlayer, async (req, res) => {
+router.post("/auth/register", registerIpLimit, requirePlayer, registerPlayerLimit, async (req, res) => {
   const p = parse(z.object({ email, password, displayName: displayName.optional() }), req);
   if (!p.ok) return void res.status(400).json({ error: p.error });
   const playerId = res.locals.playerId as string;
@@ -217,7 +230,7 @@ router.post("/auth/login", loginIpLimit, loginEmailLimit, async (req, res) => {
  *    account), so all progress stays. There is no age limit.
  * Answers { playerId, token (null when it stays the same player), account, created }.
  */
-router.post("/auth/google", googleIpLimit, requirePlayer, async (req, res) => {
+router.post("/auth/google", googleIpLimit, requirePlayer, googlePlayerLimit, async (req, res) => {
   if (!googleEnabled()) return void res.status(503).json({ error: "Google sign-in isn't available yet." });
   const p = parse(z.object({ idToken: z.string().min(10).max(8192) }), req);
   if (!p.ok) return void res.status(400).json({ error: p.error });
@@ -258,7 +271,7 @@ router.post("/auth/google", googleIpLimit, requirePlayer, async (req, res) => {
 /* ───────────── Verify email ───────────── */
 
 /** POST /api/auth/verify-email/send — emails a new 6-digit code to the signed-in account. */
-router.post("/auth/verify-email/send", codeSendIpLimit, requirePlayer, async (req, res) => {
+router.post("/auth/verify-email/send", codeSendIpLimit, requirePlayer, codeSendPlayerLimit, async (req, res) => {
   const playerId = res.locals.playerId as string;
   const [login] = await db.select().from(passwordLoginsTable).where(eq(passwordLoginsTable.playerId, playerId));
   if (!login) return void res.status(400).json({ error: "Create an account first." });
@@ -298,7 +311,7 @@ router.post("/auth/password/forgot", codeSendIpLimit, forgotEmailLimit, async (r
 });
 
 /** POST /api/auth/password/reset — { email, code, newPassword }. Signs out every device. */
-router.post("/auth/password/reset", codeCheckIpLimit, async (req, res) => {
+router.post("/auth/password/reset", codeCheckIpLimit, resetEmailLimit, async (req, res) => {
   const p = parse(z.object({ email, code, newPassword: password }), req);
   if (!p.ok) return void res.status(400).json({ error: p.error });
   const bad = { error: "That code is wrong or has expired." };
@@ -320,7 +333,7 @@ router.post("/auth/password/reset", codeCheckIpLimit, async (req, res) => {
 });
 
 /** POST /api/auth/password/change — { currentPassword, newPassword }. Signs out other devices. */
-router.post("/auth/password/change", loginIpLimit, requirePlayer, async (req, res) => {
+router.post("/auth/password/change", loginIpLimit, requirePlayer, passwordChangePlayerLimit, async (req, res) => {
   const p = parse(z.object({ currentPassword: z.string().max(128), newPassword: password }), req);
   if (!p.ok) return void res.status(400).json({ error: p.error });
   const playerId = res.locals.playerId as string;

@@ -8,10 +8,14 @@ import { checkSave } from "../lib/saveChecks";
 
 const router: IRouter = Router();
 
-/** New guests per IP address: enough for a family or a classroom, not for a bot. */
+/**
+ * New guests per IP address. High because a mobile network can put hundreds of
+ * phones behind one address, and every new install starts as a guest; it still
+ * stops a bot creating players in bulk.
+ */
 const guestLimit = rateLimit({
   windowMs: 60 * 60 * 1000,
-  limit: 20,
+  limit: 300,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: "Too many new players from this network. Please try again later." },
