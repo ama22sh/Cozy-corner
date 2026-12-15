@@ -18,6 +18,7 @@ export type Feature =
   | "library"
   | "skin-ocean"
   | "skin-forest"
+  | "skin-pink"
   // Library: more classic books (4 open with the Library, +2 per set)
   | "classics-2"
   | "classics-3"
@@ -43,12 +44,20 @@ export type Feature =
   | "style-nightpine"
   | "prop-owl"
   | "prop-hedgehog"
-  | "prop-nest";
+  | "prop-nest"
+  // Blossom Pink
+  | "style-blush"
+  | "style-cherry"
+  | "style-lilac"
+  | "prop-musicbox"
+  | "prop-bunny"
+  | "prop-macarons";
 
 const FEATURE_NAMES: Record<Feature, string> = {
   library: "The Library",
   "skin-ocean": "Ocean Blue theme",
   "skin-forest": "Forest Green theme",
+  "skin-pink": "Blossom Pink theme",
   "classics-2": "2 more classic books",
   "classics-3": "2 more classic books",
   "classics-4": "2 more classic books",
@@ -70,6 +79,12 @@ const FEATURE_NAMES: Record<Feature, string> = {
   "prop-owl": "Sleepy owl (Forest Green)",
   "prop-hedgehog": "Hedgehog (Forest Green)",
   "prop-nest": "Bird's nest (Forest Green)",
+  "style-blush": "Blush bookcase (Blossom Pink)",
+  "style-cherry": "Cherry bookcase (Blossom Pink)",
+  "style-lilac": "Lilac bookcase (Blossom Pink)",
+  "prop-musicbox": "Music box (Blossom Pink)",
+  "prop-bunny": "Bunny plush (Blossom Pink)",
+  "prop-macarons": "Macaron tower (Blossom Pink)",
 };
 
 export type Reward =
@@ -114,7 +129,13 @@ export const MILESTONES: Milestone[] = [
   { level: 47, title: "Night pine bookcase", rewards: [feature("style-nightpine")] },
   { level: 49, title: "A bird's nest", rewards: [feature("prop-nest"), pu({ hint: 4 })] },
   { level: 50, title: "Gold purse", rewards: [coins(600)] },
-  { level: 60, title: "Archivist's chest", rewards: [pu({ hint: 8, move: 8, remove: 4 })] },
+  { level: 52, title: "Blush bookcase", rewards: [feature("style-blush")] },
+  { level: 54, title: "A music box", rewards: [feature("prop-musicbox")] },
+  { level: 57, title: "Cherry bookcase", rewards: [feature("style-cherry")] },
+  { level: 60, title: "Blossom Pink theme", rewards: [feature("skin-pink"), pu({ hint: 8, move: 8, remove: 4 })] },
+  { level: 62, title: "A bunny plush", rewards: [feature("prop-bunny")] },
+  { level: 65, title: "Lilac bookcase", rewards: [feature("style-lilac")] },
+  { level: 67, title: "A macaron tower", rewards: [feature("prop-macarons")] },
   { level: 70, title: "Grand purse", rewards: [coins(1000)] },
   { level: 80, title: "Master Librarian", rewards: [pu({ hint: 15, move: 15, remove: 8 }), coins(2000)] },
 ];
@@ -126,10 +147,10 @@ export const FEATURE_LEVEL: Record<Feature, number> = Object.fromEntries(
 
 /**
  * Testing: show the "Unlock everything" switch at the top of Settings for
- * everyone. Set to false before release; the switch then stays hidden until
- * the "Settings" title is tapped 5 times.
+ * everyone, except in Play Store builds (npm run sync-game -- --release),
+ * where it stays hidden until the "Settings" title is tapped 5 times.
  */
-export const SHOW_TEST_TOOLS = true;
+export const SHOW_TEST_TOOLS = import.meta.env.VITE_RELEASE !== "1";
 
 const KEY = "book-stacker-rewards-v1";
 const EVENT = "book-stacker-rewards-changed";
@@ -161,7 +182,7 @@ function save(s: Saved) {
 export const levelFinished = (level: number) => !!loadProgress().levels[level]?.completed;
 
 /** Colour themes: opened by their level, or all at once by the Book of Themes (Shop). */
-export const THEME_FEATURES: Feature[] = ["skin-ocean", "skin-forest"];
+export const THEME_FEATURES: Feature[] = ["skin-ocean", "skin-forest", "skin-pink"];
 
 export function isUnlocked(f: Feature): boolean {
   const s = load();

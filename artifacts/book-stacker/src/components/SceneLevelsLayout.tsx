@@ -34,7 +34,7 @@ export function SceneLevelsLayout({
               <span className="hidden sm:inline">Modes</span>
             </Button>
           </Link>
-          <h1 className="font-display text-2xl sm:text-3xl text-primary truncate">{title}</h1>
+          <h1 className="font-serif font-bold text-2xl sm:text-3xl text-primary truncate">{title}</h1>
           <div className="flex-1" />
           <BooksMeter />
         </div>

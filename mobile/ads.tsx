@@ -15,7 +15,7 @@
  * Needs a real build (not Expo Go).
  */
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
 import Constants from "expo-constants";
 
 type AdsModule = typeof import("react-native-google-mobile-ads");
@@ -48,6 +48,8 @@ function unitId(kind: UnitKind): string {
 /* ───────────── Start-up: consent, then the SDK ───────────── */
 
 let started: Promise<boolean> | null = null;
+/** Why ads last failed to start (for the Ad Inspector button in Settings › Testing). */
+let startProblem = "";
 
 /**
  * Asks for consent where the law needs it (EEA, UK, Switzerland: Google's
@@ -69,7 +71,10 @@ export function startAds(): Promise<boolean> {
     } catch {
       /* keep trying ads */
     }
-    if (!canRequest) return false;
+    if (!canRequest) {
+      startProblem = "Google's consent check says ads may not be requested on this device (ad privacy choices).";
+      return false;
+    }
     await mobileAds().setRequestConfiguration({
       // Play Store audience is 13+ (no in-game age question), so Teen-rated, not child-directed.
       maxAdContentRating: MaxAdContentRating.T,
@@ -79,9 +84,11 @@ export function startAds(): Promise<boolean> {
     await mobileAds().initialize();
     load("rewarded");
     load("interstitial");
+    startProblem = "";
     return true;
   })().catch((e) => {
     if (__DEV__) console.warn("[ads] start", e);
+    startProblem = `The ads system failed to start: ${e instanceof Error ? e.message : String(e)}`;
     return false;
   });
   const mine = started;
@@ -171,6 +178,24 @@ export async function showAd(kind: AdKind): Promise<AdResult> {
     );
     ad.show().catch(() => done(earned ? "rewarded" : "unavailable"));
   });
+}
+
+/* ───────────── Ad Inspector (Settings › Testing) ───────────── */
+
+/**
+ * Opens Google's Ad Inspector (works on test devices only), or says why it
+ * can't: the answer is shown to the tester as is.
+ */
+export async function openAdInspector(): Promise<string> {
+  if (!ADS) return "This build has no ads module (Expo Go or a web build).";
+  if (!(await startAds())) return startProblem || "Ads didn't start on this device.";
+  try {
+    await ADS.default().openAdInspector();
+    return "opened";
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    return `Ads started, but the Ad Inspector didn't open: ${why}. It only opens on a test device: check this phone's advertising ID matches the one in AdMob › Settings › Test devices.`;
+  }
 }
 
 /* ───────────── Privacy choices (Settings) ───────────── */
@@ -267,6 +292,11 @@ export function GameAdBook({
   // Phones: the pages are small and wide, so a row (picture | title, button).
   // Tablets: picture on top, title and button below.
   const roomy = w >= 170 && h >= 120;
+  // Google: a picture/video area (MediaView) under 120x120dp gets no video ads,
+  // and the main picture is optional. Too small for that (phones): show the
+  // advertiser's icon instead, with the required badge, headline and button.
+  const MEDIA_MIN = 120;
+  const media = roomy && w >= MEDIA_MIN && h - 40 >= MEDIA_MIN;
   // The ad's own picture is turned back upright so it isn't distorted.
   const upright = [{ skewX: `${-skew.x}deg` }, { skewY: `${-skew.y}deg` }];
   const fs = roomy ? 12 : 10;
@@ -290,6 +320,11 @@ export function GameAdBook({
       </Text>
     </NativeAsset>
   );
+  const icon = !!ad.icon?.url && (
+    <NativeAsset assetType={NativeAssetType.ICON}>
+      <Image source={{ uri: ad.icon.url }} resizeMode="contain" style={{ height: "100%", aspectRatio: 1, borderRadius: 3, transform: upright }} />
+    </NativeAsset>
+  );
   return (
     <NativeAdView
       nativeAd={ad}
@@ -307,7 +342,7 @@ export function GameAdBook({
         transform: [{ skewY: `${skew.y}deg` }, { skewX: `${skew.x}deg` }],
       }}
     >
-      {roomy ? (
+      {media ? (
         <>
           <View style={{ flexDirection: "row", gap: 4, paddingRight: 16 }}>
             {badge}
@@ -318,9 +353,9 @@ export function GameAdBook({
         </>
       ) : (
         <>
-          <NativeMediaView resizeMode="cover" style={{ height: "100%", aspectRatio: 1, borderRadius: 2, transform: upright }} />
+          {icon}
           <View style={{ flex: 1, justifyContent: "space-between", paddingRight: 12 }}>
-            <View style={{ flexDirection: "row", gap: 3 }}>
+            <View style={{ flexDirection: "row", gap: roomy ? 4 : 3 }}>
               {badge}
               <View style={{ flex: 1 }}>{headline}</View>
             </View>

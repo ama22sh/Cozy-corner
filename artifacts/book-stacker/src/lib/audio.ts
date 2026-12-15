@@ -24,6 +24,25 @@ const MUSIC_FADE_IN = 3.5;
 const MUSIC_FADE_OUT = 4;
 
 const BASE = (import.meta.env.BASE_URL ?? "/").replace(/\/?$/, "/");
+
+/**
+ * A sound file's bytes, or null. XMLHttpRequest rather than fetch(): the
+ * Android app opens the game from file:// (packed in the APK), which fetch()
+ * refuses; file:// answers with status 0 on success.
+ */
+function loadBytes(url: string): Promise<ArrayBuffer | null> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("GET", url);
+    xhr.responseType = "arraybuffer";
+    xhr.onload = () => {
+      const ok = xhr.status === 200 || (xhr.status === 0 && (xhr.response as ArrayBuffer | null)?.byteLength);
+      resolve(ok ? (xhr.response as ArrayBuffer) : null);
+    };
+    xhr.onerror = () => resolve(null);
+    xhr.send();
+  });
+}
 /** The two background tracks the player chooses between in Settings. */
 /** Background music: royalty-free tracks from Pixabay (Pixabay Content License). */
 export const MUSIC_TRACKS = {
@@ -276,9 +295,8 @@ class AudioEngine {
     Object.values(SFX).forEach((s) => s.files.forEach((f) => files.add(f)));
     files.forEach(async (name) => {
       try {
-        const res = await fetch(`${BASE}audio/sfx/${name}.mp3`);
-        if (!res.ok) return;
-        const data = await res.arrayBuffer();
+        const data = await loadBytes(`${BASE}audio/sfx/${name}.mp3`);
+        if (!data) return;
         const buf = await ctx.decodeAudioData(data);
         this.buffers.set(name, analyse(buf));
       } catch {
@@ -505,6 +523,9 @@ class AudioEngine {
     const el = this.music ?? new Audio();
     if (!this.music) {
       el.preload = "auto";
+      // A new player starts at full volume; the fade-in only begins once it
+      // plays, so on a phone the first tap gave a loud burst. Start silent.
+      el.volume = 0;
       el.addEventListener("timeupdate", () => {
         // Fade out near the end, then start the track again.
         if (!el.duration || !isFinite(el.duration)) return;
@@ -530,6 +551,8 @@ class AudioEngine {
     if (!this.music) this.loadTrack();
     const el = this.music!;
     if (this.switching || (!el.paused && this.musicTarget === this.musicLevel())) return;
+    // Start from the current (faded) volume, never the player's own level.
+    this.applyMusicVolume();
     el.play().then(
       () => {
         if (!this.switching) this.fadeMusic(this.musicLevel(), MUSIC_FADE_IN);

@@ -40,9 +40,30 @@ export function setTutorialDone(): void {
   }
 }
 
-/** "Replay the tutorial" (How to Play) / start over as a new player: level 1 teaches again. */
+/** Set once the menu tour reached the Play pointer, so coming back to the menu doesn't repeat it (this device only). */
+const TOUR_KEY = "cozy-menu-tour-seen";
+
+/** The tour of the main menu is still to come (before the level 1 lesson). */
+export function menuTourPending(): boolean {
+  try {
+    return tutorialPending() && localStorage.getItem(TOUR_KEY) !== "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setMenuTourSeen(): void {
+  try {
+    localStorage.setItem(TOUR_KEY, "1");
+  } catch {
+    /* storage blocked */
+  }
+}
+
+/** "Replay the tutorial" (How to Play) / start over as a new player: the menu tour and level 1 teach again. */
 export function resetTutorial(): void {
   try {
+    localStorage.removeItem(TOUR_KEY);
     localStorage.setItem(KEY, "replay");
   } catch {
     /* storage blocked */
@@ -50,10 +71,94 @@ export function resetTutorial(): void {
 }
 
 /** What a step points at on the level screen (see components/Tutorial.tsx). */
-export type TutorialTarget = "cupboard" | "tray" | "powerups" | "clock" | "moves" | "time" | "books" | "pause";
+export type LevelTarget = "cupboard" | "tray" | "powerups" | "clock" | "moves" | "time" | "books" | "pause" | "lamp";
 
-/** The main menu, before the lesson: one pointer at the Play tablet. */
-export const MENU_POINTER = { title: "Welcome!", text: "Tap Play to shelve your first books." };
+/** What a step points at on the main menu: the room's areas and the counters top right. */
+export type MenuTarget =
+  | "menu-wallet"
+  | "menu-books"
+  | "menu-daily"
+  | "menu-shop"
+  | "menu-decorations"
+  | "menu-modes"
+  | "menu-library"
+  | "menu-how"
+  | "menu-settings";
+
+export type TutorialTarget = LevelTarget | MenuTarget;
+
+/**
+ * The main menu, before the lesson: a short tour of the room, one area at a
+ * time, ending at the Play tablet (MENU_POINTER), which opens level 1.
+ * The library line names the level it opens at (filled in by menuTour()).
+ */
+export function menuTour(libraryLevel: number): TutorialStep[] {
+  return [
+    {
+      kind: "info",
+      title: "Welcome to Cozy Corner!",
+      text: "This room is your main menu. Every area in it opens a part of the game. Let's take a quick look around.",
+      button: "Show me",
+    },
+    {
+      kind: "info",
+      target: "menu-wallet",
+      title: "Coins and notes",
+      text: "Coins and notes you earn from levels and daily gifts. Spend them in the Shop.",
+    },
+    {
+      kind: "info",
+      target: "menu-books",
+      title: "Play books",
+      text: "Your book lives that cost you upon losing and refills over time.",
+    },
+    {
+      kind: "info",
+      target: "menu-daily",
+      title: "Daily reward",
+      text: "The treasure chest holds a free gift every day. Come back daily to keep your streak.",
+    },
+    {
+      kind: "info",
+      target: "menu-shop",
+      title: "Shop",
+      text: "Stock up on power-ups, book lives and more.",
+    },
+    {
+      kind: "info",
+      target: "menu-decorations",
+      title: "Decorations",
+      text: "Decorate your room with all the ornaments you've collected.",
+    },
+    {
+      kind: "info",
+      target: "menu-modes",
+      title: "Select mode",
+      text: "Here you choose what you're in the mood to play.",
+    },
+    {
+      kind: "info",
+      target: "menu-library",
+      title: "Library",
+      text: `Here you can read a variety of classic books and stories. It opens when you finish level ${libraryLevel}.`,
+    },
+    {
+      kind: "info",
+      target: "menu-how",
+      title: "How to Play",
+      text: "The open guidebook explains everything again, whenever you need it.",
+    },
+    {
+      kind: "info",
+      target: "menu-settings",
+      title: "Settings",
+      text: "Personalize your game and manage your account.",
+    },
+  ];
+}
+
+/** The tour's last step: a pointer at the Play tablet, which opens level 1. */
+export const MENU_POINTER = { title: "Ready to play?", text: "Tap Play on the tablet to shelve your first books." };
 
 export type TutorialStep =
   | { kind: "info"; title: string; text: string; target?: TutorialTarget; button?: string }
@@ -68,7 +173,7 @@ export type TutorialStep =
 export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     kind: "info",
-    title: "Welcome to Cozy Corner!",
+    title: "Your first level",
     text: "Let's shelve your first books together. It only takes a minute.",
     button: "Let's go",
   },

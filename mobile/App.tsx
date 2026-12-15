@@ -5,7 +5,9 @@ import Constants from "expo-constants";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { NavigationBar } from "expo-navigation-bar";
 import { WebView } from "react-native-webview";
-import { ADS_READY, GameAdBook, showAd, showAdPrivacyOptions, startAds, type AdBookRect } from "./ads";
+import { askNotify, NOTIFY_READY, scheduleNotify } from "./notify";
+import { BILLING_READY, billingBuy, billingDone, billingHello } from "./billing";
+import { ADS_READY, GameAdBook, openAdInspector, showAd, showAdPrivacyOptions, startAds, type AdBookRect } from "./ads";
 import type {
   AndroidWebViewProps,
   IOSWebViewProps,
@@ -71,24 +73,63 @@ const WEB_CLIENT_ID = (Constants.expoConfig?.extra?.googleWebClientId as string 
 const GOOGLE_READY = !!GOOGLE && WEB_CLIENT_ID.endsWith(".apps.googleusercontent.com");
 let googleConfigured = false;
 
-type GoogleAnswer = { id: string; idToken?: string; cancelled?: boolean; error?: string };
+/**
+ * Test builds (eas.json "preview" sets EXPO_PUBLIC_TEST_ADS): the game's WebView
+ * can be inspected from a computer (chrome://inspect over USB), and the steps
+ * below are written to its console, since some phones (Honor) hide app logs.
+ */
+const TEST_BUILD = __DEV__ || process.env.EXPO_PUBLIC_TEST_ADS === "1";
+let traceTo: ((line: string) => void) | null = null;
+const trace = (line: string) => {
+  if (TEST_BUILD) traceTo?.(line);
+};
+
+type GoogleAnswer = { id: string; idToken?: string; cancelled?: boolean; error?: string; ack?: boolean };
+
+/** Rejects with `step` in the message if `p` hasn't settled after `ms`. */
+class StepTimeout extends Error {}
+function withTimeout<T>(p: Promise<T>, ms: number, step: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new StepTimeout(step)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
 
 async function googleSignIn(id: string): Promise<GoogleAnswer> {
   if (!GOOGLE || !GOOGLE_READY) return { id, error: "Google sign-in isn't available in this version." };
   const { GoogleSignin, isErrorWithCode, isSuccessResponse, statusCodes } = GOOGLE;
   try {
     if (!googleConfigured) {
+      trace("google: configure");
       GoogleSignin.configure({ webClientId: WEB_CLIENT_ID });
       googleConfigured = true;
     }
-    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-    const r = await GoogleSignin.signIn();
+    trace("google: checking Play services");
+    await withTimeout(GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true }), 15_000, "checking Google Play services");
+    trace("google: opening the account picker");
+    // Generous: the player may take a while to pick an account.
+    const r = await withTimeout(GoogleSignin.signIn(), 90_000, "opening the Google account picker");
+    trace(`google: picker closed (${r.type})`);
     if (!isSuccessResponse(r)) return { id, cancelled: true };
     if (!r.data.idToken) return { id, error: "Google didn't send a sign-in token. Please try again." };
     return { id, idToken: r.data.idToken };
   } catch (e) {
+    if (e instanceof StepTimeout) {
+      trace(`google: timed out while ${e.message}`);
+      return { id, error: `Google sign-in got stuck while ${e.message}. Please try again.` };
+    }
     const code = isErrorWithCode(e) ? String(e.code) : "";
     if (__DEV__) console.warn("[google]", code, e);
+    trace(`google: failed, code ${code || "none"}: ${e instanceof Error ? e.message : String(e)}`);
     if (code === statusCodes.IN_PROGRESS) return { id, error: "Google sign-in is already open." };
     if (code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) return { id, error: "This phone needs Google Play services for Google sign-in." };
     // DEVELOPER_ERROR: this build's signing key (SHA-1) isn't registered in Google Cloud.
@@ -106,6 +147,12 @@ const INK = "#f5e6c8";
 export default function App() {
   const [url] = useState(gameUrl);
   const web = useRef<WebViewHandle>(null);
+  useEffect(() => {
+    traceTo = (line) => web.current?.injectJavaScript(`console.info(${JSON.stringify(`[native] ${line}`)});true;`);
+    return () => {
+      traceTo = null;
+    };
+  }, []);
   const canGoBack = useRef(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -159,12 +206,22 @@ export default function App() {
         if (__DEV__) console.log("[perf]", data);
         return;
       }
-      if (!from.startsWith(url.replace(/index\.html$/, "").replace(/#.*$/, ""))) return;
+      if (msg.type !== "ad-book") trace(`message "${msg.type}" from ${from}`);
+      // The packed game (file:///android_asset/…) has no web origin, so the
+      // WebView reports where its messages come from as "null". Only our own
+      // packed pages can load in it (onNav), so that's ours too.
+      const fromPacked = USE_PACKED && (from === "null" || from.startsWith("file:///android_asset/web/"));
+      if (!fromPacked && !from.startsWith(url.replace(/index\.html$/, "").replace(/#.*$/, ""))) {
+        trace(`ignored: not from ${url}`);
+        return;
+      }
       const answer = (detail: unknown) =>
         web.current?.injectJavaScript(
           `window.dispatchEvent(new CustomEvent("cozy-native",{detail:${JSON.stringify(detail)}}));true;`,
         );
       if (msg.type === "google-signin" && typeof msg.id === "string") {
+        // Tell the game straight away that the request arrived.
+        answer({ id: msg.id, ack: true });
         void googleSignIn(msg.id).then(answer);
       } else if (msg.type === "google-signout") {
         if (GOOGLE && googleConfigured) void GOOGLE.GoogleSignin.signOut().catch(() => {});
@@ -179,11 +236,36 @@ export default function App() {
       } else if (msg.type === "ad-privacy" && typeof msg.id === "string") {
         const id = msg.id;
         void showAdPrivacyOptions().then((privacy) => answer({ id, privacy }));
+      } else if (msg.type === "billing-hello") {
+        void billingHello((e) => answer(e));
+      } else if (msg.type === "billing-buy" && typeof msg.id === "string" && typeof (msg as { productId?: unknown }).productId === "string") {
+        const id = msg.id;
+        void billingBuy((msg as { productId: string }).productId).then((buy) => answer({ id, buy }));
+      } else if (msg.type === "billing-done" && typeof (msg as { token?: unknown }).token === "string") {
+        void billingDone((msg as { token: string }).token);
+      } else if (msg.type === "notify-schedule") {
+        void scheduleNotify((msg as { items?: unknown }).items);
+      } else if (msg.type === "notify-ask" && typeof msg.id === "string") {
+        const id = msg.id;
+        void askNotify().then((notify) => answer({ id, notify }));
+      } else if (msg.type === "ad-inspector" && typeof msg.id === "string") {
+        const id = msg.id;
+        void openAdInspector().then((inspector) => answer({ id, inspector }));
       } else if (msg.type === "open-url" && typeof msg.url === "string" && OPENABLE.test(msg.url)) {
         void Linking.openURL(msg.url).catch(() => {});
       }
     },
     [url],
+  );
+
+  /**
+   * The packed app shows only its own game files. Any other page (a link the
+   * game didn't route through "open-url") stays out of the WebView, so a
+   * message reported as coming from "null" can only be the game (onMessage).
+   */
+  const onShouldStart = useCallback(
+    (req: { url: string }) => !USE_PACKED || req.url.startsWith("file:///android_asset/web/") || req.url === "about:blank",
+    [],
   );
 
   const onNav = useCallback((nav: WebViewNavigation) => {
@@ -241,10 +323,11 @@ export default function App() {
           allowsBackForwardNavigationGestures={false}
           pullToRefreshEnabled={false}
           setSupportMultipleWindows={false}
-          webviewDebuggingEnabled={__DEV__}
+          webviewDebuggingEnabled={TEST_BUILD}
           onNavigationStateChange={onNav}
+          onShouldStartLoadWithRequest={onShouldStart}
           // Tells the game what this app can do before its code runs.
-          injectedJavaScriptBeforeContentLoaded={`window.__cozyNative=${JSON.stringify({ google: GOOGLE_READY, ads: ADS_READY })};true;`}
+          injectedJavaScriptBeforeContentLoaded={`window.__cozyNative=${JSON.stringify({ google: GOOGLE_READY, ads: ADS_READY, notify: NOTIFY_READY, billing: BILLING_READY })};true;`}
           onMessage={onMessage}
           onLoadEnd={() => setLoading(false)}
           onError={(e) => setFailed(e.nativeEvent.description || "Network error")}

@@ -25,7 +25,7 @@ import { loadProgress, updateSettings } from "@/lib/storage";
 import { FEATURE_LEVEL } from "@/lib/unlocks";
 
 /** Level that unlocks a theme (Classic is always open). */
-const skinLevel = (skin: Skin) => (skin === "ocean" ? FEATURE_LEVEL["skin-ocean"] : FEATURE_LEVEL["skin-forest"]);
+const skinLevel = (skin: Skin) => (skin === "classic" ? 0 : FEATURE_LEVEL[`skin-${skin}`]);
 import { shelfArea } from "@/lib/shelfZone";
 import { viewWidth } from "@/lib/viewport";
 import { panelCard, panelClass } from "@/lib/panelLook";
@@ -177,7 +177,7 @@ export default function Decorations() {
             style={panelCard()}
             data-testid="decorations-panel"
           >
-            <h1 className="font-display text-2xl text-primary flex items-center gap-2">
+            <h1 className="font-serif font-bold text-2xl text-primary flex items-center gap-2">
               <Paintbrush className="w-5 h-5" /> Decorations
             </h1>
             <p className="text-xs text-foreground/75 mb-1">Make the reading room yours. Changes show in every level.</p>
@@ -186,7 +186,7 @@ export default function Decorations() {
             <p className="text-xs text-foreground/75 mb-2" data-testid="decor-theme">
               Changes the whole game&apos;s look. Each theme has its own bookcase styles and desk props.
             </p>
-            <div className="grid grid-cols-3 gap-2 mb-1">
+            <div className="grid grid-cols-2 gap-2 mb-1">
               {SKINS.map((s) => {
                 const locked = !skinAvailable(s.id);
                 const active = skin === s.id && !locked;

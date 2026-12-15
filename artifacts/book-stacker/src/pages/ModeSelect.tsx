@@ -56,7 +56,7 @@ export default function ModeSelect() {
             <ArrowLeft className="w-4 h-4 mr-1" /> Home
           </Button>
         </Link>
-        <h1 className="font-display text-3xl sm:text-4xl text-primary tracking-tight">Mode Selection</h1>
+        <h1 className="font-serif font-bold text-3xl sm:text-4xl text-primary tracking-tight">Mode Selection</h1>
         <div className="w-[76px]" />
       </header>
 

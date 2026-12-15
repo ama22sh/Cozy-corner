@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { isUnlocked, FEATURE_LEVEL, type Feature } from "./unlocks";
 import { loadProgress } from "./storage";
 
-export type Theme = "classic" | "ocean" | "forest";
+export type Theme = "classic" | "ocean" | "forest" | "pink";
 
 export type CabinetStyle = {
   id: string;
@@ -43,6 +43,12 @@ export const CABINET_STYLES: Record<Theme, CabinetStyle[]> = {
     { id: "autumn", label: "Jade", swatch: ["#2c706a", "#1b5753", "#123f3c"], filter: "hue-rotate(30deg) saturate(.95) brightness(1.2)", feature: "style-autumn" },
     { id: "nightpine", label: "Night pine", swatch: ["#1c3828", "#102c1f", "#0a2017"], filter: "brightness(.6) saturate(.8)", feature: "style-nightpine" },
   ],
+  pink: [
+    { id: "rose", label: "Rose lacquer", swatch: ["#f78db7", "#e8559a", "#c83c7c"] },
+    { id: "blush", label: "Blush", swatch: ["#fcd3e1", "#f6aac6", "#e486ab"], filter: "brightness(1.3) saturate(.7)", feature: "style-blush" },
+    { id: "cherry", label: "Cherry", swatch: ["#b02a4f", "#8c1d3c", "#5e1229"], filter: "brightness(.68) saturate(1.15) hue-rotate(8deg)", feature: "style-cherry" },
+    { id: "lilac", label: "Lilac", swatch: ["#c7a3e6", "#a47fcf", "#7d5aab"], filter: "hue-rotate(-45deg) saturate(.7) brightness(1.1)", feature: "style-lilac" },
+  ],
 };
 
 export type PropSlot = "a" | "b" | "c";
@@ -59,6 +65,9 @@ export const DESK_PROPS: DeskProp[] = [
   { id: "owl", label: "Sleepy owl", theme: "forest", feature: "prop-owl", slot: "a" },
   { id: "hedgehog", label: "Hedgehog", theme: "forest", feature: "prop-hedgehog", slot: "b" },
   { id: "nest", label: "Bird's nest", theme: "forest", feature: "prop-nest", slot: "c" },
+  { id: "musicbox", label: "Music box", theme: "pink", feature: "prop-musicbox", slot: "a" },
+  { id: "bunny", label: "Bunny plush", theme: "pink", feature: "prop-bunny", slot: "b" },
+  { id: "macarons", label: "Macaron tower", theme: "pink", feature: "prop-macarons", slot: "c" },
 ];
 
 /** The colour theme in use: the one chosen in Settings, or Classic while that one is still locked. */
@@ -66,6 +75,7 @@ export function currentTheme(): Theme {
   const t = loadProgress().settings.skin;
   if (t === "ocean" && !isUnlocked("skin-ocean")) return "classic";
   if (t === "forest" && !isUnlocked("skin-forest")) return "classic";
+  if (t === "pink" && !isUnlocked("skin-pink")) return "classic";
   return t;
 }
 
@@ -108,21 +118,27 @@ export function setCabinetStyle(theme: Theme, id: string) {
  * room; removed ones are listed under Desk props to place back). The sign and
  * the wall lamp can't be removed. Ocean Blue adds its plates and vase.
  */
-export const ROOM_PROPS: { id: string; label: string; forest?: string; theme?: Theme }[] = [
-  { id: "mythsStack", label: "Myths books", forest: "Woodland books" },
-  { id: "plant", label: "Plant", forest: "Fern" },
-  { id: "lantern", label: "Lantern", forest: "Firefly jar" },
+export const ROOM_PROPS: { id: string; label: string; forest?: string; pink?: string; theme?: Theme }[] = [
+  { id: "mythsStack", label: "Myths books", forest: "Woodland books", pink: "Poetry books" },
+  { id: "plant", label: "Plant", forest: "Fern", pink: "Blossom bonsai" },
+  { id: "lantern", label: "Lantern", forest: "Firefly jar", pink: "Paper lantern" },
   { id: "openBook", label: "Open book", forest: "Terrarium" },
   { id: "tallStack", label: "Book stack" },
-  { id: "candle", label: "Candle", forest: "Toadstools" },
+  { id: "candle", label: "Candle", forest: "Toadstools", pink: "Heart candle" },
   { id: "frontStack", label: "Small stack" },
-  { id: "mug", label: "Mug" },
+  { id: "mug", label: "Mug", pink: "Teacup" },
   { id: "plateBig", label: "Big plate", theme: "ocean" },
   { id: "plateSmall", label: "Small plate", theme: "ocean" },
   { id: "vase", label: "Leaf vase", theme: "ocean" },
+  { id: "roseVase", label: "Rose vase", theme: "pink" },
+  { id: "teddy", label: "Teddy bear", theme: "pink" },
+  { id: "heartFrame", label: "Heart mirror", theme: "pink" },
 ];
 export function roomPropsFor(theme: Theme) {
-  return ROOM_PROPS.filter((r) => !r.theme || r.theme === theme).map((r) => ({ id: r.id, label: theme === "forest" && r.forest ? r.forest : r.label }));
+  return ROOM_PROPS.filter((r) => !r.theme || r.theme === theme).map((r) => ({
+    id: r.id,
+    label: theme === "forest" && r.forest ? r.forest : theme === "pink" && r.pink ? r.pink : r.label,
+  }));
 }
 
 export function setPropShown(id: string, shown: boolean) {

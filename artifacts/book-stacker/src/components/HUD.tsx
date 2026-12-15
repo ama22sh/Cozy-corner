@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Move, ArrowLeft, Pause, Clock } from "lucide-react";
 import { useLocation } from "wouter";
 import { BooksMeter } from "@/components/BooksMeter";
-import { isForest, isOcean, PORCELAIN, tint } from "@/lib/skin";
+import { isForest, isOcean, isPink, PORCELAIN, tint } from "@/lib/skin";
 
 type Props = {
   levelId: number;
@@ -119,6 +119,8 @@ export function HUD({
   // Level number and name in the theme's colours: gold (classic), sky blue (Ocean), leaf green (Forest).
   const title = isForest()
     ? { level: "#8fc9a4", name: "#d4ecc0" }
+    : isPink()
+      ? { level: "#fff4f8", name: "#ffffff" }
     : ocean
       ? { level: "#8cc2f0", name: "#dcebfa" }
       : { level: "hsl(38 45% 78%)", name: undefined };
@@ -140,8 +142,8 @@ export function HUD({
 
         {/* Level name, centred in the bar */}
         <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center pointer-events-none whitespace-nowrap">
-          <div className="text-sm uppercase tracking-[0.2em] font-sans" style={{ color: title.level, textShadow: TITLE_SHADOW }}>Level {levelId}</div>
-          <div className="font-serif text-2xl leading-tight text-primary" style={{ color: title.name, textShadow: TITLE_SHADOW }} data-testid="text-level-name">
+          <div className="text-sm uppercase tracking-[0.2em] font-sans" style={{ color: title.level, textShadow: isPink() ? "0 1px 2px rgba(60,0,24,.9), 0 0 8px rgba(60,0,24,.7)" : TITLE_SHADOW }}>Level {levelId}</div>
+          <div className="font-serif text-2xl leading-tight text-primary" style={{ color: title.name, textShadow: isPink() ? "0 1px 2px rgba(60,0,24,.9), 0 0 10px rgba(60,0,24,.6)" : TITLE_SHADOW }} data-testid="text-level-name">
             {levelName}
           </div>
         </div>

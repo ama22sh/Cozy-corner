@@ -27,9 +27,13 @@ import { audio } from "@/lib/audio";
 import { TimeProvider } from "@/lib/TimeContext";
 import { ServerNotices } from "@/components/ServerNotices";
 import { installAppScale } from "@/lib/appScale";
+import { installNotify } from "@/lib/notify";
+import { installBilling } from "@/lib/billing";
 import { RotatePrompt, useLandscapeLock } from "@/components/RotatePrompt";
 
 installAppScale();
+installNotify();
+installBilling();
 
 /** Inside the Android app the game is opened from a file, so pages use #/routes. */
 const HASH_ROUTING = import.meta.env.VITE_HASH_ROUTER === "1";

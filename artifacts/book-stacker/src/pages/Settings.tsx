@@ -1,14 +1,17 @@
 import { Link } from "wouter";
 import { useState } from "react";
-import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, PanelBottom, ArrowUpDown, Wrench, Cloud, CloudOff, RefreshCw, UserRound, ShieldCheck, Trophy, Pencil, LogOut, BookOpen, Puzzle, Star, Crown, Mountain } from "lucide-react";
+import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, PanelBottom, ArrowUpDown, Wrench, Cloud, CloudOff, UserRound, ShieldCheck, Trophy, Pencil, LogOut, BookOpen, Puzzle, Star, Crown, Bell, BellOff, Clock } from "lucide-react";
+import { playSeconds, formatPlayTime } from "@/lib/playTime";
 import { resetWelcome } from "@/lib/welcome";
 import { resetTutorial } from "@/lib/tutorial";
 import { clearSavedGame } from "@/lib/savedGame";
 import { AVATARS, saveAvatar, useAvatar } from "@/lib/profile";
 import { readState } from "@/lib/cloud";
-import { adPrivacyAvailable, openAdPrivacyOptions } from "@/lib/ads";
-import { syncNow, useCloudStatus } from "@/lib/cloud";
+import { adPrivacyAvailable, openAdInspector, openAdPrivacyOptions } from "@/lib/ads";
+import { notifyAvailable, setNotify, useNotifyOn } from "@/lib/notify";
+import { useCloudStatus } from "@/lib/cloud";
 import { applySkin, usePageSkin } from "@/lib/skin";
+import { panelCard, panelClass } from "@/lib/panelLook";
 
 import { perfMeterOn, setPerfMeter } from "@/components/PerfMeter";
 import { playerTitle, resetClaimedRewards, setDevUnlockAll, SHOW_TEST_TOOLS, useUnlocks } from "@/lib/unlocks";
@@ -94,7 +97,7 @@ export default function Settings() {
             Home
           </Button>
         </Link>
-        <h1 className="font-display text-3xl select-none" onClick={() => setTitleTaps((n) => n + 1)}>
+        <h1 className="font-serif font-bold text-3xl select-none" onClick={() => setTitleTaps((n) => n + 1)}>
           Settings
         </h1>
       </div>
@@ -102,7 +105,7 @@ export default function Settings() {
       <div className="space-y-6">
         <AccountSection />
 
-        <section className="bg-card border border-border rounded-md p-5" data-testid="profile-section">
+        <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()} data-testid="profile-section">
           <h2 className="font-serif text-lg mb-4 text-primary flex items-center gap-2">
             <UserRound className="w-4 h-4" /> Profile
           </h2>
@@ -118,7 +121,7 @@ export default function Settings() {
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <div className="font-serif">Smoothness meter</div>
+                  <div className="font-serif text-[1.1rem]">Smoothness meter</div>
                   <div className="text-xs text-muted-foreground">
                     Shows frames per second in the corner, and how smooth each cupboard scroll was.
                   </div>
@@ -127,7 +130,7 @@ export default function Settings() {
               </div>
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <div className="font-serif">Unlock everything</div>
+                  <div className="font-serif text-[1.1rem]">Unlock everything</div>
                   <div className="text-xs text-muted-foreground">
                     Opens the Library with all classic books, all three themes, and every bookcase style and desk prop, without
                     finishing levels. Turn it off to go back to normal progress.
@@ -162,6 +165,7 @@ export default function Settings() {
                   level 1 lesson. Progress and coins are kept.
                 </div>
               </div>
+              <AdInspectorRow />
               <Button
                 variant="outline"
                 className="w-full"
@@ -194,7 +198,7 @@ export default function Settings() {
           </section>
         )}
 
-        <section className="bg-card border border-border rounded-md p-5">
+        <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()}>
           <h2 className="font-serif text-lg mb-4 text-primary">Audio</h2>
           <div className="space-y-6">
             {/* Music */}
@@ -202,7 +206,7 @@ export default function Settings() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <Music className={`w-5 h-5 ${state.settings.music ? "" : "opacity-40"}`} />
-                  <span className="font-serif">Background music</span>
+                  <span className="font-serif text-[1.1rem]">Background music</span>
                 </div>
                 <Switch checked={state.settings.music} onCheckedChange={toggleMusic} data-testid="switch-music" />
               </div>
@@ -241,7 +245,7 @@ export default function Settings() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   {state.settings.sound ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5 opacity-40" />}
-                  <span className="font-serif">Sound effects</span>
+                  <span className="font-serif text-[1.1rem]">Sound effects</span>
                 </div>
                 <Switch checked={state.settings.sound} onCheckedChange={toggleSound} data-testid="switch-sound" />
               </div>
@@ -257,7 +261,9 @@ export default function Settings() {
           </div>
         </section>
 
-        <section className="bg-card border border-border rounded-md p-5">
+        <NotifySection />
+
+        <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()}>
           <h2 className="font-serif text-lg mb-4 text-primary">Gameplay</h2>
           <div className="space-y-5">
             <div className="flex items-center justify-between gap-4">
@@ -270,7 +276,7 @@ export default function Settings() {
                   <PanelRight className="w-5 h-5 shrink-0" />
                 )}
                 <div>
-                  <div className="font-serif">Remaining books place</div>
+                  <div className="font-serif text-[1.1rem]">Remaining books place</div>
                   <div className="text-xs text-muted-foreground">Set the position you are comfortable with</div>
                 </div>
               </div>
@@ -308,7 +314,7 @@ export default function Settings() {
               <div className="flex items-center gap-3">
                 <ArrowUpDown className="w-5 h-5 shrink-0" />
                 <div>
-                  <div className="font-serif">Books scrollbar side</div>
+                  <div className="font-serif text-[1.1rem]">Books scrollbar side</div>
                   <div className="text-xs text-muted-foreground">Set the side you are comfortable with</div>
                 </div>
               </div>
@@ -336,7 +342,7 @@ export default function Settings() {
           </div>
         </section>
 
-        <section className="bg-card border border-border rounded-md p-5">
+        <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()}>
           <h2 className="font-serif text-lg mb-4 text-primary">Progress</h2>
           <Button
             variant="destructive"
@@ -412,14 +418,15 @@ function ProfileCard() {
         <div className="relative z-10 min-w-0 flex-1 pl-4 pr-2">
           {/* Name on the left, rank on the far side of the same row. */}
           <div className="flex items-center gap-3 text-primary">
-            <div className="font-display text-2xl truncate min-w-0" data-testid="profile-name">
+            {/* Same font as the Account cards' titles. */}
+            <div className="font-serif text-3xl truncate min-w-0" data-testid="profile-name">
               {name}
             </div>
-            <span className="ml-auto shrink-0 inline-flex items-center gap-1 text-sm" data-testid="profile-title">
-              <Trophy className="w-3.5 h-3.5" /> {rank.title}
+            <span className="ml-auto shrink-0 inline-flex items-center gap-1.5 text-lg" data-testid="profile-title">
+              <Trophy className="w-5 h-5" /> {rank.title}
             </span>
           </div>
-          {!account && <div className="text-xs text-primary opacity-75">Not signed in</div>}
+          {!account && <div className="text-base text-primary opacity-75">Not signed in</div>}
         </div>
       </div>
       {picking && (
@@ -451,6 +458,61 @@ function ProfileCard() {
   );
 }
 
+/** One switch for every reminder (Android app; shown in a development browser too). */
+function NotifySection() {
+  const on = useNotifyOn();
+  const [note, setNote] = useState<string | null>(null);
+  if (!notifyAvailable() && !import.meta.env.DEV) return null;
+  const toggle = async (v: boolean) => {
+    setNote(null);
+    audio.click();
+    const r = await setNotify(v);
+    if (r === "denied") {
+      setNote("Notifications are turned off for Cozy Corner on this phone. Turn them on in your phone's Settings › Apps › Cozy Corner › Notifications.");
+    }
+  };
+  return (
+    <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()} data-testid="notify-section">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          {on ? <Bell className="w-5 h-5 shrink-0" /> : <BellOff className="w-5 h-5 shrink-0 opacity-40" />}
+          <div>
+            <h2 className="font-serif text-lg text-primary">Notifications</h2>
+            <div className="text-xs text-muted-foreground">
+              Reminders to keep you connected with us
+            </div>
+          </div>
+        </div>
+        <Switch checked={on} onCheckedChange={(v) => void toggle(v)} data-testid="switch-notify" />
+      </div>
+      {note && <p className="mt-3 text-sm text-muted-foreground" data-testid="notify-note">{note}</p>}
+    </section>
+  );
+}
+
+/** Testing: opens Google's Ad Inspector, or says why ads aren't working on this phone. */
+function AdInspectorRow() {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const open = async () => {
+    setBusy(true);
+    setNote(null);
+    const r = await openAdInspector();
+    setBusy(false);
+    setNote(r === "opened" ? null : r);
+  };
+  return (
+    <div>
+      <Button variant="outline" className="w-full" disabled={busy} onClick={() => void open()} data-testid="button-ad-inspector">
+        {busy ? "Opening Ad Inspector…" : "Open Ad Inspector"}
+      </Button>
+      <div className="text-xs text-muted-foreground mt-1" data-testid="ad-inspector-note">
+        {note ?? "Google's tool showing whether each ad loaded, and why not. Opens only on a test device added in AdMob."}
+      </div>
+    </div>
+  );
+}
+
 function AdPrivacySection() {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -464,7 +526,7 @@ function AdPrivacySection() {
     else if (r === "unavailable") setNote("The ad privacy choices couldn't open. Please check your connection and try again.");
   };
   return (
-    <section className="bg-card border border-border rounded-md p-5" data-testid="ad-privacy-section">
+    <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()} data-testid="ad-privacy-section">
       <h2 className="font-serif text-lg mb-2 text-primary flex items-center gap-2">
         <ShieldCheck className="w-5 h-5" />
         Ads &amp; privacy
@@ -511,7 +573,7 @@ function AccountSection() {
     } else window.location.assign(import.meta.env.BASE_URL);
   };
   return (
-    <section className="bg-card border border-border rounded-md p-5" data-testid="account-section">
+    <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()} data-testid="account-section">
       <h2 className="font-serif text-lg mb-4 text-primary flex items-center gap-2">
         {cloud.enabled && cloud.error ? <CloudOff className="w-5 h-5" /> : <Cloud className="w-5 h-5" />}
         Account
@@ -526,8 +588,8 @@ function AccountSection() {
             </>
           ) : (
             <>
-              <p className="font-medium">Playing as a guest</p>
-              <p className="text-muted-foreground">Create an account to keep your progress safe.</p>
+              <p className="font-medium text-lg">Playing as a guest</p>
+              <p className="text-muted-foreground text-base">Create an account to keep your progress safe.</p>
             </>
           )}
         </div>
@@ -546,10 +608,6 @@ function AccountSection() {
                 ? `Backed up ${when}.`
                 : "Backing up your progress…"}
           </p>
-          <Button variant="outline" className="w-full mt-3" onClick={() => void syncNow()} data-testid="button-cloud-sync">
-            <RefreshCw className="w-4 h-4 mr-2" />
-            Back up now
-          </Button>
         </>
       )}
       <Button variant="outline" className="w-full mt-3" onClick={() => setAsking(true)} disabled={busy} data-testid="button-log-out">
@@ -590,13 +648,12 @@ function ProfileStats() {
   const books = finished.reduce((a, [id]) => a + (byId.get(Number(id))?.books.length ?? 0), 0);
   const stars = finished.reduce((a, [, r]) => a + (r.stars ?? 0), 0);
   const perfect = finished.filter(([, r]) => r.stars >= 3).length;
-  const highest = finished.reduce((a, [id]) => Math.max(a, Number(id)), 0);
   const tiles: { icon: React.ReactNode; label: string; value: string; id: string }[] = [
     { id: "puzzles", icon: <Puzzle className="w-4 h-4" />, label: "Puzzles solved", value: `${finished.length} / ${levels.length}` },
     { id: "books", icon: <BookOpen className="w-4 h-4" />, label: "Books shelved", value: books.toLocaleString() },
+    { id: "time", icon: <Clock className="w-4 h-4" />, label: "Time played", value: formatPlayTime(playSeconds()) },
     { id: "stars", icon: <Star className="w-4 h-4" />, label: "Stars earned", value: `${stars} / ${levels.length * 3}` },
     { id: "perfect", icon: <Crown className="w-4 h-4" />, label: "Perfect (3 stars)", value: String(perfect) },
-    { id: "highest", icon: <Mountain className="w-4 h-4" />, label: "Highest level", value: highest ? String(highest) : "—" },
   ];
   return (
     <div className="mt-4" data-testid="profile-stats">
@@ -635,7 +692,7 @@ function VolumeRow({
   const pct = Math.round(value * 100);
   return (
     <div className={`flex items-center gap-3 ${disabled ? "opacity-50" : ""}`}>
-      <span className="text-xs text-muted-foreground w-24 shrink-0">{label}</span>
+      <span className="text-xs text-muted-foreground w-32 shrink-0">{label}</span>
       <Slider
         value={[pct]}
         min={0}

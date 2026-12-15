@@ -23,6 +23,8 @@ import { Shelf, createHoverStore } from "@/components/Shelf";
 import { BookTray } from "@/components/BookTray";
 import { HUD } from "@/components/HUD";
 import { CompleteOverlay } from "@/components/CompleteOverlay";
+import { WinShine, winShineAllowed } from "@/components/WinShine";
+import { usePlayTime } from "@/lib/playTime";
 import { AmbientDust } from "@/components/AmbientDust";
 import { GameBackground, LAMP_RIGHT } from "@/components/GameBackground";
 import { WALL_LAMP } from "@/components/CozyProps";
@@ -34,7 +36,8 @@ import { MIN_VIEW_H, MIN_VIEW_W, propScale, viewHeight } from "@/lib/viewport";
 import { Button } from "@/components/ui/button";
 import { loseBook, useBookCount } from "@/lib/lives";
 import { rewardLevel } from "@/lib/economy";
-import { adsAvailable, countLevelEnd } from "@/lib/ads";
+import { adsAvailable, countLevelEnd, maybeShowExitAd } from "@/lib/ads";
+import { maybeAskNotify } from "@/lib/notify";
 import { claimMilestones, type Milestone } from "@/lib/unlocks";
 import { saveShelfZone } from "@/lib/shelfZone";
 import { consumePowerUp, grantPowerUps, usePowerUpStock, type PowerUpKind } from "@/lib/powerups";
@@ -445,10 +448,23 @@ export default function Game({ levelId }: { levelId: string }) {
   // The colour skin (Settings → Colour theme) only applies while a level is open.
   usePageSkin();
   const [state, dispatch] = useReducer(reducer, level ?? levels[0], startState);
+  // Leaving a level unfinished (menu, back, another screen) may show an ad
+  // (lib/ads.ts paces it). Not on the way to the Shop: players come straight back.
+  const statusRef = useRef(state.status);
+  statusRef.current = state.status;
+  useEffect(
+    () => () => {
+      const to = window.location.hash.replace(/^#/, "") || window.location.pathname;
+      if (statusRef.current === "playing" && !to.includes("/shop")) maybeShowExitAd();
+    },
+    [],
+  );
   /** Paused: the pause menu is open over the board. */
   const [paused, setPaused] = useState(false);
   /** When the pause menu opened (the clock stands still from then). */
   const [pausedAt, setPausedAt] = useState<number | null>(null);
+  // Total play time (Settings statistics): only while the level is in play and not paused.
+  usePlayTime(state.status === "playing" && !paused);
   const pause = () => {
     setPaused(true);
     setPausedAt(Date.now());
@@ -459,12 +475,12 @@ export default function Game({ levelId }: { levelId: string }) {
     setPausedAt(null);
   };
   /**
-   * Ad for a power-up: one ran out (`empty`), or the player tapped "Watch ad"
-   * under the power-ups and picks which one. The clock stands still meanwhile.
+   * Ad for a power-up that ran out: the player tapped an empty one, or the
+   * "Watch ad" under it. The clock stands still meanwhile.
    */
-  const [outOf, setOutOf] = useState<{ kind: PowerUpKind; empty: boolean } | null>(null);
-  const offerPowerUp = (kind: PowerUpKind, empty = true) => {
-    setOutOf({ kind, empty });
+  const [outOf, setOutOf] = useState<{ kind: PowerUpKind } | null>(null);
+  const offerPowerUp = (kind: PowerUpKind) => {
+    setOutOf({ kind });
     setPausedAt(Date.now());
   };
   const closeOutOf = () => {
@@ -901,6 +917,8 @@ export default function Game({ levelId }: { levelId: string }) {
     else if (!endCountedRef.current) {
       endCountedRef.current = true;
       countLevelEnd();
+      // After the first finished level: Android asks once whether the game may send reminders.
+      if (state.status === "won") maybeAskNotify();
     }
   }, [state.status, state.startedAt]);
 
@@ -912,6 +930,13 @@ export default function Game({ levelId }: { levelId: string }) {
       loseBook();
     }
   }, [state.status, state.startedAt]);
+
+  // A won level first plays the gold outline show on the shelf (components/WinShine.tsx), then the card.
+  const [shine, setShine] = useState(false);
+  // Before paint, so the card never flashes up first.
+  useLayoutEffect(() => {
+    setShine(state.status === "won" && winShineAllowed());
+  }, [state.status]);
 
   // Centralised win/lose audio cue — fires on any path into those states.
   useEffect(() => {
@@ -1717,7 +1742,7 @@ export default function Game({ levelId }: { levelId: string }) {
         disabled={state.status !== "playing" || !!tutStep}
         onHint={onHint}
         onTool={onTool}
-        onAd={adsAvailable() ? () => offerPowerUp("hint", false) : undefined}
+        onAd={adsAvailable() ? (kind) => offerPowerUp(kind) : undefined}
       />
 
       {/* Floating drag ghost */}
@@ -1790,11 +1815,13 @@ export default function Game({ levelId }: { levelId: string }) {
           onNext={closeTip}
         />
       )}
-      {tutFinish && state.status === "won" && (
+      {shine && state.status === "won" && <WinShine onDone={() => setShine(false)} />}
+
+      {tutFinish && state.status === "won" && !shine && (
         <TutorialFinish title={TUTORIAL_FINISH.title} text={TUTORIAL_FINISH.text} onDone={() => setTutFinish(false)} />
       )}
 
-      {state.status !== "playing" && (
+      {state.status !== "playing" && !shine && (
         <CompleteOverlay
           status={state.status}
           stars={stars}
@@ -1814,25 +1841,10 @@ export default function Game({ levelId }: { levelId: string }) {
       {state.status === "playing" && bookCount <= 0 && <OutOfBooks />}
 
       {outOf && state.status === "playing" && (
-        <GameDialog title={outOf.empty ? `Out of ${POWERUP_PLURAL[outOf.kind]}` : "Free power-up"} testId="out-of-powerup">
+        <GameDialog title={`Out of ${POWERUP_PLURAL[outOf.kind]}`} testId="out-of-powerup">
           <p className="text-center text-muted-foreground font-serif italic">
-            {outOf.empty ? "Watch a short ad for one more, or get more in the Shop." : "Pick one, then watch a short ad to get it."}
+            Watch a short ad for one more, or get more in the Shop.
           </p>
-          {!outOf.empty && (
-            <div className="flex gap-2" data-testid="powerup-pick">
-              {(["hint", "move", "remove"] as const).map((k) => (
-                <Button
-                  key={k}
-                  variant={outOf.kind === k ? "default" : "outline"}
-                  className="flex-1 px-2"
-                  onClick={() => setOutOf({ kind: k, empty: false })}
-                  data-testid={`pick-${k}`}
-                >
-                  {POWERUP_ONE[k]}
-                </Button>
-              ))}
-            </div>
-          )}
           <RewardAdButton
             label={`Watch an ad · +1 ${POWERUP_ONE[outOf.kind]}`}
             onReward={() => {

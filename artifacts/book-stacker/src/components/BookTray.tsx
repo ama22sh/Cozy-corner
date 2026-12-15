@@ -286,7 +286,7 @@ function BookTrayImpl({
             height: vertical ? "100%" : row ? ROW_HEIGHT : TRAY_HEIGHT,
             borderRadius: ocean ? 14 : 9,
             background: ocean
-              ? tint("radial-gradient(ellipse 80% 120% at 50% 0%, rgba(120,179,232,.28), transparent 70%), repeating-linear-gradient(90deg, rgba(0,0,0,.4) 0 2px, rgba(156,200,240,.08) 2px 3px, transparent 3px 18px), linear-gradient(180deg, #0d3866, #071d3a)")
+              ? tint("radial-gradient(ellipse 80% 120% at 50% 0%, rgba(120,179,232,.28), transparent 70%), linear-gradient(180deg, #0d3866, #071d3a)")
               : "radial-gradient(ellipse 80% 120% at 50% 0%, hsl(28 50% 30% / 0.45), transparent 70%), repeating-linear-gradient(90deg, transparent 0 22px, hsl(18 45% 9% / 0.35) 22px 23px), linear-gradient(180deg, hsl(22 40% 17%), hsl(20 38% 12%))",
             boxShadow: ocean
               ? tint("inset 0 6px 14px rgba(0,0,0,.7), inset 0 -2px 4px rgba(0,0,0,.55), inset 0 0 0 1px rgba(156,200,240,.35)")

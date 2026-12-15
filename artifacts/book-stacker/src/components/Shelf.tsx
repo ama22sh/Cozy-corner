@@ -14,8 +14,9 @@ import {
 import { Book, rowLayerShift, type BookInsets } from "./Book";
 import type { HintStep } from "@/game/solver";
 import { DecorPiece, OceanCrown, OceanPilaster, Pilaster, ShelfCrown } from "./ShelfOrnaments";
-import { isForest, isOcean, PORCELAIN, tint } from "@/lib/skin";
+import { isForest, isOcean, isPink, PORCELAIN, tint } from "@/lib/skin";
 import { ForestCrown, ForestPilaster, ForestVines, forestCrownLift } from "./ForestDecor";
+import { BlossomCrown, BlossomPilaster } from "./BlossomDecor";
 import { activeStyle, type Theme } from "@/lib/decor";
 
 /** Half the thickness of the wooden walls between cubbies. */
@@ -108,8 +109,9 @@ function ShelfImpl({
   // Ocean Blue colour theme: lacquered blue cabinet (see skins.css, OceanCrown, OceanPilaster).
   const ocean = isOcean();
   const forest = isForest();
-  const Column = forest ? ForestPilaster : ocean ? OceanPilaster : Pilaster;
-  const Crown = forest ? ForestCrown : ocean ? OceanCrown : ShelfCrown;
+  const pink = isPink();
+  const Column = forest ? ForestPilaster : pink ? BlossomPilaster : ocean ? OceanPilaster : Pilaster;
+  const Crown = forest ? ForestCrown : pink ? BlossomCrown : ocean ? OceanCrown : ShelfCrown;
   // Bookcase style chosen in Decorations for this theme: a colour filter over every
   // part of the bookcase (frame, columns, crown, backs, boards, walls), never the books.
   const woodFilter = activeStyle((document.documentElement.dataset.skin as Theme | undefined) ?? "classic").filter;

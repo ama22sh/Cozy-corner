@@ -8,18 +8,23 @@
  *
  *  - Rewarded ads: the player chooses to watch one for a reward
  *    (+1 Life, double a level's coins). At most REWARDED_PER_DAY a day.
- *  - Full-screen ads: when leaving a finished level (won or lost), never in
- *    the first FIRST_AD_AFTER levels, at most once every INTERSTITIAL_EVERY
- *    levels and INTERSTITIAL_GAP_MS, and not right after a rewarded ad.
+ *  - Full-screen ads: when leaving every finished level (won or lost), except
+ *    the very first one (the tutorial) and right after a rewarded ad.
+ *  - Leaving a level before finishing it: every EXIT_AD_EVERY such exits, not
+ *    within EXIT_AD_GAP_MS of another full-screen ad.
  */
 import { useEffect, useState } from "react";
 import { audio } from "@/lib/audio";
 import { serverNow } from "@/lib/serverConfig";
 
 export const REWARDED_PER_DAY = 10;
-const FIRST_AD_AFTER = 5;
-const INTERSTITIAL_EVERY = 3;
-const INTERSTITIAL_GAP_MS = 4 * 60 * 1000;
+/** The first level ever finished (the tutorial) has no ad. */
+const FIRST_AD_AFTER = 1;
+/** Every finished level. */
+const INTERSTITIAL_EVERY = 1;
+const INTERSTITIAL_GAP_MS = 0;
+const EXIT_AD_EVERY = 2;
+const EXIT_AD_GAP_MS = 60 * 1000;
 /** No full-screen ad this soon after a rewarded one. */
 const AFTER_REWARDED_MS = 2 * 60 * 1000;
 
@@ -30,6 +35,8 @@ type Pacing = {
   /** Finished levels (won or lost) since install, and since the last full-screen ad. */
   ends: number;
   endsSinceAd: number;
+  /** Levels left unfinished since the last ad for doing so. */
+  exitsSinceAd: number;
   lastAdAt: number;
   lastRewardedAt: number;
   /** Rewarded ads watched today (day = server date). */
@@ -40,7 +47,7 @@ type Pacing = {
 const today = () => new Date(serverNow()).toISOString().slice(0, 10);
 
 function read(): Pacing {
-  const fresh: Pacing = { ends: 0, endsSinceAd: 0, lastAdAt: 0, lastRewardedAt: 0, day: today(), rewardedToday: 0 };
+  const fresh: Pacing = { ends: 0, endsSinceAd: 0, exitsSinceAd: 0, lastAdAt: 0, lastRewardedAt: 0, day: today(), rewardedToday: 0 };
   try {
     const p = { ...fresh, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") } as Pacing;
     if (p.day !== fresh.day) return { ...p, day: fresh.day, rewardedToday: 0 };
@@ -57,6 +64,43 @@ function write(p: Pacing) {
     /* ignore */
   }
   window.dispatchEvent(new Event(EVENT));
+}
+
+/* ───────────── Remove ads (bought in Settings) ───────────── */
+
+/**
+ * Bought once: no more full-screen ads and no ad on the home room's book.
+ * Rewarded ads stay, as the player's own choice. Saved under a book-stacker-
+ * key, so it backs up with the account (lib/cloud.ts).
+ */
+const NO_ADS_KEY = "book-stacker-no-ads-v1";
+
+export function adsRemoved(): boolean {
+  try {
+    return localStorage.getItem(NO_ADS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setAdsRemoved() {
+  try {
+    localStorage.setItem(NO_ADS_KEY, "1");
+  } catch {
+    /* ignore */
+  }
+  window.dispatchEvent(new Event(EVENT));
+}
+
+/** Whether Remove ads was bought, kept up to date. */
+export function useAdsRemoved(): boolean {
+  const [removed, setRemoved] = useState(adsRemoved);
+  useEffect(() => {
+    const update = () => setRemoved(adsRemoved());
+    window.addEventListener(EVENT, update);
+    return () => window.removeEventListener(EVENT, update);
+  }, []);
+  return removed;
 }
 
 /* ───────────── The bridge ───────────── */
@@ -152,7 +196,7 @@ export function countLevelEnd() {
 
 /** Shows a full-screen ad if one is due (leaving a finished level). Never waits for one to load. */
 export function maybeShowInterstitial() {
-  if (!adsAvailable()) return;
+  if (!adsAvailable() || adsRemoved()) return;
   const p = read();
   const now = Date.now();
   if (p.ends < FIRST_AD_AFTER) return;
@@ -161,6 +205,23 @@ export function maybeShowInterstitial() {
   if (now - p.lastRewardedAt < AFTER_REWARDED_MS) return;
   void show("interstitial").then((r) => {
     if (r === "shown") write({ ...read(), endsSinceAd: 0, lastAdAt: Date.now() });
+  });
+}
+
+/**
+ * Leaving a level before finishing it (menu, back, another screen): sometimes
+ * a full-screen ad, every EXIT_AD_EVERY such exits. Never waits for one to load.
+ */
+export function maybeShowExitAd() {
+  if (!adsAvailable() || adsRemoved()) return;
+  const p = read();
+  const now = Date.now();
+  const exits = p.exitsSinceAd + 1;
+  write({ ...p, exitsSinceAd: exits });
+  if (p.ends < FIRST_AD_AFTER || exits < EXIT_AD_EVERY) return;
+  if (now - p.lastAdAt < EXIT_AD_GAP_MS || now - p.lastRewardedAt < AFTER_REWARDED_MS) return;
+  void show("interstitial").then((r) => {
+    if (r === "shown") write({ ...read(), exitsSinceAd: 0, lastAdAt: Date.now() });
   });
 }
 
@@ -174,6 +235,18 @@ export function adPrivacyAvailable(): boolean {
 export function openAdPrivacyOptions(): Promise<"shown" | "not-needed" | "unavailable"> {
   if (!NATIVE()) return Promise.resolve("unavailable");
   return ask({ type: "ad-privacy" }, "privacy", 5 * 60 * 1000, "unavailable" as const);
+}
+
+/* ───────────── Ad Inspector (Settings › Testing) ───────────── */
+
+/**
+ * Asks the Android app to open Google's Ad Inspector. "opened" when it did
+ * (and was closed again), otherwise a sentence saying why it couldn't.
+ */
+export function openAdInspector(): Promise<string> {
+  if (!w.ReactNativeWebView) return Promise.resolve("The Ad Inspector only opens in the Android app.");
+  if (!NATIVE()) return Promise.resolve("This build of the app has no ads module.");
+  return ask({ type: "ad-inspector" }, "inspector", 10 * 60 * 1000, "No answer from the app.");
 }
 
 /* ───────────── Development stand-in ───────────── */

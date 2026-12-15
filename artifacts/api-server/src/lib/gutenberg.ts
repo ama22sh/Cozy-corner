@@ -34,7 +34,9 @@ export const CATALOG: {
   { id: 113, title: "The Secret Garden", author: "Frances Hodgson Burnett", year: 1911, category: "growingup", spine: "hsl(120 30% 34%)", blurb: "Lonely Mary Lennox finds the key to a locked, forgotten garden, and as she brings it back to life, it changes her and everyone around her." },
   { id: 47, title: "Anne of Avonlea", author: "L. M. Montgomery", year: 1909, category: "growingup", spine: "hsl(25 50% 40%)", blurb: "Anne, now sixteen, becomes the village schoolteacher, with new pupils, new neighbours and a pair of lively twins to look after." },
   { id: 514, title: "Little Women", author: "Louisa May Alcott", year: 1868, category: "growingup", spine: "hsl(330 35% 40%)", blurb: "Meg, Jo, Beth and Amy March grow up together, sharing plays, letters, quarrels and big dreams in their small, loving home." },
-  { id: 1448, title: "Heidi", author: "Johanna Spyri", year: 1881, category: "growingup", spine: "hsl(205 45% 42%)", blurb: "Young Heidi goes to live with her gruff grandfather high in the Swiss Alps, and her cheerful heart changes everyone she meets." , drawnCover: true },
+  // (Heidi was here, but every English text of it on Gutenberg is a translation
+  // whose translator's rights can't be confirmed outside the US, so it was swapped out.)
+  { id: 146, title: "A Little Princess", author: "Frances Hodgson Burnett", year: 1905, category: "growingup", spine: "hsl(268 35% 42%)", blurb: "Sara Crewe goes from pampered pupil to penniless servant overnight, but her kindness and imagination keep her a princess at heart.", drawnCover: true },
   { id: 1450, title: "Pollyanna", author: "Eleanor H. Porter", year: 1913, category: "growingup", spine: "hsl(48 60% 40%)", blurb: "An orphan girl plays her \"glad game\", finding something to be glad about in everything, and slowly brightens a whole town." , drawnCover: true },
   { id: 2680, title: "Meditations", author: "Marcus Aurelius", year: 180, category: "philosophy", spine: "hsl(42 45% 35%)", blurb: "A Roman emperor's private notes on duty, calm and how to live well: the founding book of Stoic thought." },
 ];
@@ -223,6 +225,9 @@ function contentsEntries(text: string): Set<string> | null {
   return entries.size >= 3 ? entries : null;
 }
 
+const GUTENBERG_MENTION = /gutenberg|pglaf|pgdp\.net|distributed proofread/i;
+const CREDIT_LINE = /^(?:produced by|e-?text (?:prepared|produced) by|transcribed (?:from|by)|transcriber'?s? note|html version by|this (?:file|e-?book) was produced)/i;
+
 /** Strip the licence, unwrap lines into paragraphs and split into chapters. */
 export function parseBook(id: number, raw: string): BookText {
   let text = raw.replace(/\r\n?/g, "\n");
@@ -244,7 +249,10 @@ export function parseBook(id: number, raw: string): BookText {
         .replace(/\s{2,}/g, " ")
         .trim(),
     )
-    .filter((p) => p && !/^[*\s.]+$/.test(p));
+    .filter((p) => p && !/^[*\s.]+$/.test(p))
+    // Nothing that names Project Gutenberg (its name is a trademark: with every
+    // mention removed, the text is free to use), nor volunteers' credit lines.
+    .filter((p) => !GUTENBERG_MENTION.test(p) && !CREDIT_LINE.test(p));
 
   // The story ends at "THE END" (anything after is a printer's note or an ad).
   const theEnd = paragraphs.findIndex((p, i) => i > paragraphs.length * 0.8 && /^(THE END|FINIS)\.?$/i.test(p));
@@ -362,10 +370,10 @@ export function getText(id: number): Promise<BookText> {
   const memo = textMemo.get(id);
   if (memo) return memo;
   const job = (async () => {
-    const cached = await readCache<BookText>(`text-${id}.json`);
+    const cached = await readCache<BookText>(`text-v2-${id}.json`);
     if (cached) return cached;
     const book = parseBook(id, await downloadText(id));
-    await writeCache(`text-${id}.json`, book);
+    await writeCache(`text-v2-${id}.json`, book);
     return book;
   })();
   textMemo.set(id, job);

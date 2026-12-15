@@ -22,8 +22,8 @@ type Props = {
   noBlocks?: boolean;
   onHint: () => void;
   onTool: (tool: Tool) => void;
-  /** Shown as a small "Watch ad" button under the three (free power-up). */
-  onAd?: () => void;
+  /** A small "Watch ad" button under each power-up that has none left: one more of it. */
+  onAd?: (kind: "hint" | Tool) => void;
 };
 
 /** Scale used by the background props (see GameBackground: p = 1.35u). */
@@ -81,8 +81,8 @@ export function PowerUps({ charges, tool, disabled, thinking, noBlocks, onHint, 
         const empty = left <= 0;
         const off = disabled || noTarget;
         return (
+          <div key={id} className="flex flex-col items-center" style={{ gap: Math.round(size * 0.08) }}>
           <button
-            key={id}
             type="button"
             title={noTarget ? "Remove block: no wooden blocks here" : left <= 0 ? `${label}: none left` : title}
             aria-label={`${label} (${left} left)`}
@@ -134,36 +134,38 @@ export function PowerUps({ charges, tool, disabled, thinking, noBlocks, onHint, 
               {left}
             </span>
           </button>
+          {/* Only an empty power-up offers an ad, for one more of that one. */}
+          {onAd && empty && !noTarget && (
+            <button
+              type="button"
+              title={`Watch an ad for one more ${label}`}
+              aria-label={`Watch an ad for one more ${label}`}
+              data-testid={`power-ad-${id}`}
+              disabled={disabled}
+              onClick={(e) => {
+                e.stopPropagation();
+                onAd(id);
+              }}
+              className={`shrink-0 rounded-full flex items-center justify-center gap-1 font-sans font-bold transition-all duration-200 ${
+                disabled ? "opacity-45 cursor-not-allowed" : "hover:scale-105 active:scale-95 cursor-pointer"
+              }`}
+              style={{
+                width: size + 8,
+                height: Math.round(size * 0.36),
+                fontSize: Math.round(size * 0.16),
+                color: ocean ? PORCELAIN.ink : "hsl(25 60% 12%)",
+                background: ocean ? PORCELAIN.face : "linear-gradient(180deg, hsl(45 95% 70%), hsl(34 80% 48%))",
+                border: ocean ? `2px solid ${PORCELAIN.rim}` : "2px solid hsl(30 60% 30%)",
+                boxShadow: tint("0 3px 8px rgba(0,0,0,.55), inset 0 1px 0 hsl(48 95% 85% / .7)"),
+              }}
+            >
+              <Clapperboard style={{ width: size * 0.2, height: size * 0.2 }} strokeWidth={2.4} />
+              Watch ad
+            </button>
+          )}
+          </div>
         );
       })}
-      {onAd && (
-        <button
-          type="button"
-          title="Watch an ad for a free power-up"
-          aria-label="Watch an ad for a free power-up"
-          data-testid="power-ad"
-          disabled={disabled}
-          onClick={(e) => {
-            e.stopPropagation();
-            onAd();
-          }}
-          className={`shrink-0 rounded-full flex items-center justify-center gap-1 font-sans font-bold transition-all duration-200 ${
-            disabled ? "opacity-45 cursor-not-allowed" : "hover:scale-105 active:scale-95 cursor-pointer"
-          }`}
-          style={{
-            width: size + 8,
-            height: Math.round(size * 0.42),
-            fontSize: Math.round(size * 0.17),
-            color: ocean ? PORCELAIN.ink : "hsl(25 60% 12%)",
-            background: ocean ? PORCELAIN.face : "linear-gradient(180deg, hsl(45 95% 70%), hsl(34 80% 48%))",
-            border: ocean ? `2px solid ${PORCELAIN.rim}` : "2px solid hsl(30 60% 30%)",
-            boxShadow: tint("0 3px 8px rgba(0,0,0,.55), inset 0 1px 0 hsl(48 95% 85% / .7)"),
-          }}
-        >
-          <Clapperboard style={{ width: size * 0.22, height: size * 0.22 }} strokeWidth={2.4} />
-          Watch ad
-        </button>
-      )}
     </div>
   );
 }
