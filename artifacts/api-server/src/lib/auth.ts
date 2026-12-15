@@ -63,6 +63,16 @@ function bearer(req: Request): string | null {
   return token.startsWith(TOKEN_PREFIX) && token.length < 100 ? token : null;
 }
 
+/**
+ * A rate-limit key for the request's token (its hash), or null without one.
+ * Lets limits count per player instead of per IP: many phones on a mobile
+ * network share one IP address.
+ */
+export function tokenKey(req: Request): string | null {
+  const token = bearer(req);
+  return token ? `t:${hashToken(token)}` : null;
+}
+
 /** Sets res.locals.playerId and res.locals.tokenId, or answers 401. */
 export async function requirePlayer(req: Request, res: Response, next: NextFunction) {
   const token = bearer(req);
