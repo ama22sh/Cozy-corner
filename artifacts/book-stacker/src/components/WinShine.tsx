@@ -8,6 +8,7 @@
  * for about 1.8 s. A tap anywhere skips straight to the card.
  */
 import { useLayoutEffect, useState } from "react";
+import { audio } from "@/lib/audio";
 
 type Box = { x: number; y: number; w: number; h: number };
 
@@ -15,6 +16,9 @@ type Box = { x: number; y: number; w: number; h: number };
 export const WIN_SHINE_MS = 1800;
 const STEP_MS = 55; // delay between one book's outline and the next
 const MAX_STAGGER_MS = 650; // long shelves trace faster so the show stays short
+// The band of light (.win-sweep in index.css): starts after 800 ms, lasts 750 ms.
+const SWEEP_AT_MS = 800;
+const SWEEP_MS = 750;
 
 export const winShineAllowed = () => {
   try {
@@ -55,6 +59,9 @@ export function WinShine({ onDone }: { onDone: () => void }) {
       const x1 = Math.max(...boxes.map((b) => b.x + b.w));
       const y1 = Math.max(...boxes.map((b) => b.y + b.h));
       setArea({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+      // Its sound: a bell per outline, then a shimmer with the sweep.
+      const step = boxes.length > 1 ? Math.min(STEP_MS, MAX_STAGGER_MS / (boxes.length - 1)) : 0;
+      audio.winShine(boxes.length, step, SWEEP_AT_MS, SWEEP_MS);
     }
     const t = window.setTimeout(onDone, WIN_SHINE_MS);
     return () => window.clearTimeout(t);

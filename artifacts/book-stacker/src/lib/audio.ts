@@ -69,8 +69,8 @@ export type AudioPrefs = {
  * `maxGain`: the most a very quiet file may be boosted (default 12).
  */
 const SFX = {
-  pick: { files: ["pick-a", "pick-c", "pick-d"], db: -33, max: 0.55 },
-  place: { files: ["place-a", "place-b"], db: -27, max: 0.6 },
+  pick: { files: ["pick-a", "pick-c", "pick-d"], db: -30, max: 0.55 },
+  place: { files: ["place-a", "place-b"], db: -24, max: 0.6 },
   invalid: { files: ["invalid"], db: -33, max: 0.9 },
   // Win, lose and perfect (also the purchase sounds) a little louder: +3 dB.
   perfect: { files: ["perfect"], db: -26, max: 1.8 },
@@ -446,13 +446,13 @@ class AudioEngine {
   /** Lifting a book off the shelf. */
   pick() {
     if (this.play("pick")) return;
-    this.envBlip({ type: "sine", freq: 480, endFreq: 360, duration: 0.09, peak: 0.06 });
+    this.envBlip({ type: "sine", freq: 480, endFreq: 360, duration: 0.09, peak: 0.085 });
   }
 
   /** Setting a book down on the shelf. */
   place() {
     if (this.play("place")) return;
-    this.envBlip({ type: "sine", freq: 200, endFreq: 120, duration: 0.18, peak: 0.11 });
+    this.envBlip({ type: "sine", freq: 200, endFreq: 120, duration: 0.18, peak: 0.15 });
   }
 
   /** Book can't go there — a soft bump, never a buzzer. */
@@ -465,6 +465,78 @@ class AudioEngine {
   perfect() {
     if (this.play("perfect", { minGapMs: 300 })) return;
     this.arp([880, 1175, 1568], 80, 0.45, 0.09);
+  }
+
+  /**
+   * The gold outline show on a won level (components/WinShine.tsx): a soft bell
+   * note as each book's outline starts, rising up a pentatonic scale from left
+   * to right, then a light shimmer while the band of light sweeps across.
+   * Scheduled on the audio clock so it stays in step with the animation.
+   */
+  winShine(books: number, stepMs: number, sweepAtMs: number, sweepMs: number) {
+    if (!this.sfxOn) return;
+    const ctx = this.ensure();
+    if (!ctx || !this.sfxGain) return;
+    const t0 = this.startTime(ctx);
+    if (t0 === null) return;
+    this.duckMusic(2.2, 0.5);
+    const out = this.sfxGain;
+
+    // One bell: a sine with a faint, quickly fading inharmonic overtone (2.76×)
+    // and an octave shimmer, so it rings like a small glockenspiel bar.
+    const bell = (at: number, f: number, peak: number) => {
+      const parts: [number, number, number][] = [
+        [1, 1, 0.9],
+        [2.76, 0.22, 0.35],
+        [2, 0.12, 0.6],
+      ];
+      for (const [mul, amp, decay] of parts) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f * mul, at);
+        g.gain.setValueAtTime(0, at);
+        g.gain.linearRampToValueAtTime(peak * amp, at + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+        osc.connect(g).connect(out);
+        osc.start(at);
+        osc.stop(at + decay + 0.05);
+      }
+    };
+
+    // C major pentatonic from C6 upward; long shelves use every note once, evenly spread.
+    const scale = [1047, 1175, 1319, 1568, 1760, 2093, 2349, 2637, 3136, 3520];
+    const notes = Math.max(1, Math.min(books, 12));
+    for (let k = 0; k < notes; k++) {
+      const i = notes === 1 ? 0 : Math.round((k * (books - 1)) / (notes - 1));
+      const f = scale[Math.round((k * (scale.length - 1)) / Math.max(1, notes - 1))];
+      bell(t0 + (i * stepMs) / 1000, f, 0.05);
+    }
+
+    // The sweep: airy noise through a band-pass gliding upwards, rising then fading.
+    const len = sweepMs / 1000 + 0.3;
+    const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * len), ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let n = 0; n < data.length; n++) data[n] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.value = 3;
+    const ts = t0 + sweepAtMs / 1000;
+    bp.frequency.setValueAtTime(2200, ts);
+    bp.frequency.exponentialRampToValueAtTime(7500, ts + len);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0, ts);
+    ng.gain.linearRampToValueAtTime(0.045, ts + len * 0.45);
+    ng.gain.linearRampToValueAtTime(0, ts + len);
+    noise.connect(bp).connect(ng).connect(out);
+    noise.start(ts);
+    noise.stop(ts + len + 0.05);
+    // A quiet high sparkle as the light passes the middle.
+    bell(ts + len * 0.4, 2093, 0.03);
+    bell(ts + len * 0.4 + 0.07, 2637, 0.025);
+    bell(ts + len * 0.4 + 0.14, 3136, 0.02);
   }
 
   /** Level complete. */

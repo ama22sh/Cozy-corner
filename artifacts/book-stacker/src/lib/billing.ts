@@ -41,7 +41,7 @@ export type Pack = {
 
 export const PACKS: Pack[] = [
   // About 400 coins or 1 note per dollar, with more per dollar in the bigger packs
-  // (coins: +12%, +24%, +36%; a note trades for 500 coins, see NOTE_TRADES).
+  // (coins: +12%, +24%, +36%; a note trades for 450 coins, see NOTE_TRADES).
   { id: "coins-s", productId: "coins_400", currency: "coins", amount: 400, usd: 0.99 },
   { id: "coins-m", productId: "coins_900", currency: "coins", amount: 900, usd: 1.99, tag: "+12%" },
   { id: "coins-l", productId: "coins_2500", currency: "coins", amount: 2500, usd: 4.99, tag: "Popular" },

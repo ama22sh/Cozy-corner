@@ -43,10 +43,9 @@ export default function Settings() {
   // Testing: coins on hand, and a key that refreshes the Magical Book card after adding some.
   const [coins, setCoins] = useState(() => loadEconomy().coins);
   const [coinsKey, setCoinsKey] = useState(0);
-  // Testing tools: shown while SHOW_TEST_TOOLS is on (lib/unlocks.ts); with it
-  // off they stay hidden until the "Settings" title is tapped 5 times.
-  const [titleTaps, setTitleTaps] = useState(0);
-  const showDev = SHOW_TEST_TOOLS || titleTaps >= 5 || devUnlockAll;
+  // Testing tools: only in testing builds (SHOW_TEST_TOOLS, lib/unlocks.ts).
+  // Release builds have no way to open them, so players can't give themselves coins.
+  const showDev = SHOW_TEST_TOOLS;
   const [meter, setMeter] = useState(perfMeterOn);
 
   /** Save audio settings and hear the change straight away. */
@@ -97,7 +96,7 @@ export default function Settings() {
             Home
           </Button>
         </Link>
-        <h1 className="font-serif font-bold text-3xl select-none" onClick={() => setTitleTaps((n) => n + 1)}>
+        <h1 className="font-serif font-bold text-3xl select-none">
           Settings
         </h1>
       </div>

@@ -491,6 +491,15 @@ export default function RoomMenu() {
           className="absolute inset-0 w-full h-full select-none pointer-events-none"
         />
         <RoomVideo />
+        {/* The painting (and its video) has a small break in the tablet's dark top
+            frame where the table shows through: closed with the frame's colour,
+            under the glow so it is lit like the rest of the frame. */}
+        <svg viewBox={`0 0 ${IMAGE_W} ${IMAGE_H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden>
+          <filter id="tablet-seam" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation=".3" />
+          </filter>
+          <polygon points="598,500.4 616,497.9 616,501.9 598,503.8" fill="#031d3c" filter="url(#tablet-seam)" />
+        </svg>
 
         {/* Glow: soft gold light inside each object, faint in the middle and
             growing brighter towards its edge (a wide blurred stroke clipped to
@@ -638,6 +647,9 @@ export default function RoomMenu() {
               <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" floodColor="#1a0c03" floodOpacity=".85" />
             </filter>
           </defs>
+        </svg>
+          {/* Each name is its own layer (like the title), so its gentle drift is
+              slid smoothly by the graphics chip instead of redrawn pixel by pixel. */}
           {ZONES.map((z, i) => {
             // The Library stays shut until its level: dimmed name with a padlock above it.
             const locked = z.id === "library" && !isUnlocked("library");
@@ -645,7 +657,14 @@ export default function RoomMenu() {
             const y = z.at[1] + (labels.shift[z.id]?.[1] ?? 0);
             const fs = Math.round((z.size ?? 36) * 1.2);
             return (
-            <g key={z.id} className="room-label-float" style={{ animationDelay: `${-((i * 1.7) % 6).toFixed(1)}s` }}>
+            <svg
+              key={z.id}
+              viewBox={`0 0 ${IMAGE_W} ${IMAGE_H}`}
+              preserveAspectRatio="none"
+              className="room-label-float absolute inset-0 w-full h-full pointer-events-none"
+              style={{ animationDelay: `${-((i * 1.7) % 6).toFixed(1)}s` }}
+              aria-hidden
+            >
             {locked && (
               // Same lock as on locked levels (Levels screen): the plain outline in pale, see-through gold.
               <g transform={`translate(${x} ${y - fs * 1.05}) scale(${fs / 24}) translate(-12 -12)`} className="room-lock" data-testid="library-lock">
@@ -672,10 +691,9 @@ export default function RoomMenu() {
             >
               {nameOf(z)}
             </text>
-            </g>
+            </svg>
             );
           })}
-        </svg>
 
         <RoomAdBook hidden={showDaily} />
 

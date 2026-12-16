@@ -161,12 +161,13 @@ export function recordQuizResult(score: number): Economy {
 }
 
 /**
- * A level's full reward (first clear with 3 stars): 50 coins on level 1,
- * rising evenly to 300 on the last level. 40% of it is for clearing, 20% per star.
+ * A level's full reward (first clear with 3 stars): 20 coins on level 1,
+ * rising evenly to 120 on the last level. 40% of it is for clearing, 20% per star.
+ * (Kept modest so a Full Shelf refill, 450 coins, takes about 15 levels to earn.)
  */
 export function levelCoinTotal(levelId: number, totalLevels: number): number {
   const t = totalLevels > 1 ? (levelId - 1) / (totalLevels - 1) : 0;
-  return 50 + Math.min(1, Math.max(0, t)) * 250;
+  return 20 + Math.min(1, Math.max(0, t)) * 100;
 }
 const round5 = (n: number) => Math.round(n / 5) * 5;
 

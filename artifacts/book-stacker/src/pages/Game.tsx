@@ -933,19 +933,32 @@ export default function Game({ levelId }: { levelId: string }) {
 
   // A won level first plays the gold outline show on the shelf (components/WinShine.tsx), then the card.
   const [shine, setShine] = useState(false);
+  // Set when the outline show ends (or is tapped away): the win sound waits for it.
+  const shineEndedRef = useRef(false);
   // Before paint, so the card never flashes up first.
   useLayoutEffect(() => {
     setShine(state.status === "won" && winShineAllowed());
   }, [state.status]);
 
-  // Centralised win/lose audio cue — fires on any path into those states.
+  // Centralised win/lose audio cue — fires on any path into those states. A won
+  // level with the outline show (which has its own sound) gets the win sound
+  // once the show ends and the card comes up.
+  const winSoundRef = useRef(false);
   useEffect(() => {
+    if (state.status !== "won") {
+      winSoundRef.current = false;
+      shineEndedRef.current = false;
+    }
     if (state.status === "won") {
-      audio.win();
+      const waiting = winShineAllowed() && !shineEndedRef.current;
+      if (!waiting && !winSoundRef.current) {
+        winSoundRef.current = true;
+        audio.win();
+      }
     } else if (state.status === "lost") {
       audio.lose();
     }
-  }, [state.status]);
+  }, [state.status, shine]);
 
   const heldIdRef = useRef<string | null>(null);
   heldIdRef.current = state.heldId;
@@ -1815,7 +1828,12 @@ export default function Game({ levelId }: { levelId: string }) {
           onNext={closeTip}
         />
       )}
-      {shine && state.status === "won" && <WinShine onDone={() => setShine(false)} />}
+      {shine && state.status === "won" && <WinShine
+          onDone={() => {
+            shineEndedRef.current = true;
+            setShine(false);
+          }}
+        />}
 
       {tutFinish && state.status === "won" && !shine && (
         <TutorialFinish title={TUTORIAL_FINISH.title} text={TUTORIAL_FINISH.text} onDone={() => setTutFinish(false)} />

@@ -102,12 +102,12 @@ const feature = (f: Feature): Reward => ({ kind: "feature", feature: f });
 export const MILESTONES: Milestone[] = [
   { level: 3, title: "A helping hand", rewards: [pu({ hint: 2 })] },
   { level: 5, title: "Shelf mover", rewards: [pu({ move: 2, remove: 1 })] },
-  { level: 7, title: "Pocket money", rewards: [coins(50)] },
-  { level: 10, title: "The Library opens", rewards: [feature("library"), coins(100)] },
+  { level: 7, title: "Pocket money", rewards: [coins(25)] },
+  { level: 10, title: "The Library opens", rewards: [feature("library"), coins(50)] },
   { level: 12, title: "Bright ideas", rewards: [pu({ hint: 3 })] },
   { level: 15, title: "Handy helpers", rewards: [pu({ move: 2, hint: 1 })] },
   { level: 18, title: "Builder's kit", rewards: [pu({ move: 3, remove: 2 })] },
-  { level: 20, title: "Ocean Blue theme", rewards: [feature("skin-ocean"), feature("classics-2"), coins(150)] },
+  { level: 20, title: "Ocean Blue theme", rewards: [feature("skin-ocean"), feature("classics-2"), coins(60)] },
   { level: 22, title: "Oak shelves", rewards: [feature("wood-oak")] },
   { level: 24, title: "Seafoam bookcase", rewards: [feature("style-seafoam")] },
   { level: 25, title: "Librarian's bundle", rewards: [feature("prop-teapot"), pu({ hint: 5, move: 5, remove: 2 })] },
@@ -115,20 +115,20 @@ export const MILESTONES: Milestone[] = [
   { level: 27, title: "Moss bookcase", rewards: [feature("style-moss")] },
   { level: 28, title: "Walnut shelves", rewards: [feature("wood-walnut")] },
   { level: 29, title: "A sleepy owl", rewards: [feature("prop-owl")] },
-  { level: 30, title: "Silver purse", rewards: [feature("classics-3"), coins(300)] },
+  { level: 30, title: "Silver purse", rewards: [feature("classics-3"), coins(120)] },
   { level: 32, title: "Pearl bookcase", rewards: [feature("style-pearl")] },
   { level: 34, title: "A conch shell", rewards: [feature("prop-shell"), pu({ move: 3 })] },
   { level: 35, title: "A desk globe", rewards: [feature("prop-globe"), pu({ hint: 3 })] },
   { level: 37, title: "Jade bookcase", rewards: [feature("style-autumn")] },
   { level: 38, title: "Birch shelves", rewards: [feature("wood-birch")] },
-  { level: 39, title: "A hedgehog", rewards: [feature("prop-hedgehog"), coins(100)] },
-  { level: 40, title: "Forest Green theme", rewards: [feature("skin-forest"), feature("classics-4"), pu({ hint: 6, move: 6, remove: 3 }), coins(200)] },
+  { level: 39, title: "A hedgehog", rewards: [feature("prop-hedgehog"), coins(40)] },
+  { level: 40, title: "Forest Green theme", rewards: [feature("skin-forest"), feature("classics-4"), pu({ hint: 6, move: 6, remove: 3 }), coins(80)] },
   { level: 42, title: "Midnight bookcase", rewards: [feature("style-midnight")] },
   { level: 44, title: "A little lighthouse", rewards: [feature("prop-lighthouse")] },
-  { level: 45, title: "A sleeping cat", rewards: [feature("prop-cat"), coins(150)] },
+  { level: 45, title: "A sleeping cat", rewards: [feature("prop-cat"), coins(60)] },
   { level: 47, title: "Night pine bookcase", rewards: [feature("style-nightpine")] },
   { level: 49, title: "A bird's nest", rewards: [feature("prop-nest"), pu({ hint: 4 })] },
-  { level: 50, title: "Gold purse", rewards: [coins(600)] },
+  { level: 50, title: "Gold purse", rewards: [coins(250)] },
   { level: 52, title: "Blush bookcase", rewards: [feature("style-blush")] },
   { level: 54, title: "A music box", rewards: [feature("prop-musicbox")] },
   { level: 57, title: "Cherry bookcase", rewards: [feature("style-cherry")] },
@@ -136,8 +136,8 @@ export const MILESTONES: Milestone[] = [
   { level: 62, title: "A bunny plush", rewards: [feature("prop-bunny")] },
   { level: 65, title: "Lilac bookcase", rewards: [feature("style-lilac")] },
   { level: 67, title: "A macaron tower", rewards: [feature("prop-macarons")] },
-  { level: 70, title: "Grand purse", rewards: [coins(1000)] },
-  { level: 80, title: "Master Librarian", rewards: [pu({ hint: 15, move: 15, remove: 8 }), coins(2000)] },
+  { level: 70, title: "Grand purse", rewards: [coins(400)] },
+  { level: 80, title: "Master Librarian", rewards: [pu({ hint: 15, move: 15, remove: 8 }), coins(800)] },
 ];
 
 /** Which milestone unlocks a feature. */
@@ -187,7 +187,7 @@ export const THEME_FEATURES: Feature[] = ["skin-ocean", "skin-forest", "skin-pin
 export function isUnlocked(f: Feature): boolean {
   const s = load();
   if (s.themesBook && THEME_FEATURES.includes(f)) return true;
-  return s.devUnlockAll || levelFinished(FEATURE_LEVEL[f]);
+  return (SHOW_TEST_TOOLS && s.devUnlockAll) || levelFinished(FEATURE_LEVEL[f]);
 }
 
 /** True when every colour theme can already be used (so the Book of Themes has nothing left to give). */
@@ -223,7 +223,8 @@ export function nextMilestone(): Milestone | undefined {
   return MILESTONES.find((m) => !levelFinished(m.level));
 }
 
-export const devUnlockAll = () => load().devUnlockAll;
+/** Testing builds only: a release build ignores a switch saved by an older test build. */
+export const devUnlockAll = () => SHOW_TEST_TOOLS && load().devUnlockAll;
 export function setDevUnlockAll(on: boolean) {
   save({ ...load(), devUnlockAll: on });
 }

@@ -208,7 +208,7 @@ export default function Shop() {
           </div>
           {cur === "notes" && (
             <>
-              <div className="text-sm text-muted-foreground font-serif italic mt-4 mb-2">…or trade your coins for notes</div>
+              <div className="text-sm text-muted-foreground font-serif italic mt-4 mb-2">Buy with coins</div>
               <div className="grid grid-cols-3 gap-3">
                 {NOTE_TRADES.map((t) => (
                   <button
