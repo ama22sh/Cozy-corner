@@ -1,7 +1,7 @@
 /**
  * The two currencies and paying with either:
  *  - coins: earned mostly by playing (levels, stories, daily gifts);
- *  - notes: rare and premium, about 100 coins each (big daily chests, or bought).
+ *  - notes: rare and premium, about 450 coins each (big daily chests, bought, or traded for coins).
  * Every Shop item has a price in both; the player picks which to pay with.
  */
 import { useEffect, useState } from "react";
@@ -11,7 +11,24 @@ export type Currency = "coins" | "notes";
 export type Price = { coins: number; notes: number };
 
 /** Roughly how many coins one note is worth. */
-export const COINS_PER_NOTE = 100;
+export const COINS_PER_NOTE = 450;
+
+/** Notes bought with coins in the Shop: bigger trades are a little cheaper per note. */
+export const NOTE_TRADES = [
+  { notes: 1, coins: 450 },
+  { notes: 3, coins: 1200 },
+  { notes: 5, coins: 1900 },
+] as const;
+
+/** Trades coins for notes. False when there aren't enough coins. */
+export function tradeCoinsForNotes(notes: number, coins: number): boolean {
+  const e = loadEconomy();
+  if (e.coins < coins) return false;
+  e.coins -= coins;
+  e.notes += notes;
+  saveEconomy(e);
+  return true;
+}
 
 export function canAfford(price: Price, currency: Currency): boolean {
   return loadEconomy()[currency] >= price[currency];

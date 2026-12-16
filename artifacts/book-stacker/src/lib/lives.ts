@@ -19,8 +19,8 @@ export const REFILL_MS = 2 * 60 * 60 * 1000;
 
 /** Shop prices, in coins or notes. */
 export const BOOK_PRICES: Record<"one" | "full", Price> = {
-  one: { coins: 20, notes: 1 },
-  full: { coins: 80, notes: 1 },
+  one: { coins: 100, notes: 1 },
+  full: { coins: 450, notes: 1 },
 };
 
 type Stored = { books: number; since: number };

@@ -219,8 +219,10 @@ export function DecorateOverlay({
   }
 
   return (
-    // Same colours as the pause card (lib/panelLook.ts), following the theme.
-    <div className={`fixed inset-0 z-40 pointer-events-none select-none ${panelClass()}`}>
+    // Same colours as the pause card (lib/panelLook.ts), following the theme. The
+    // overlay itself stays see-through: Forest's page class paints a solid page
+    // background, which would hide the whole room while arranging.
+    <div className={`fixed inset-0 z-40 pointer-events-none select-none ${panelClass()}`} style={{ background: "transparent" }}>
       {/* toolbar */}
       <div className="absolute left-1/2 -translate-x-1/2 top-16 flex flex-wrap items-center justify-center gap-2 pointer-events-auto rounded-xl border-2 px-3 py-2 max-w-[calc(var(--app-w,100vw)*0.95)]" style={panelChip()}>
         <span className="text-xs text-foreground/80 font-sans mr-1 mb-10">Drag items · scroll or ± to resize · ▲▼ to layer</span>

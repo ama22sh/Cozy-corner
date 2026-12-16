@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowLeft, BadgeCheck, KeyRound, LogOut, Mail, Pencil, Trash2, UserRound } from "lucide-react";
+import { ArrowLeft, BadgeCheck, KeyRound, Loader2, LogOut, Mail, Pencil, Trash2 } from "lucide-react";
+import { panelCard, panelClass } from "@/lib/panelLook";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -110,7 +111,7 @@ export default function Account() {
     GOOGLE_HERE && (
       <>
         <Button variant="outline" className="w-full bg-white text-neutral-800 hover:bg-neutral-100" disabled={googleBusy} onClick={() => void google()} data-testid="button-google">
-          <GoogleG />
+          {googleBusy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <GoogleG />}
           {googleBusy ? "Please wait…" : label}
         </Button>
         {googleError && (
@@ -136,6 +137,8 @@ export default function Account() {
       {welcome && (
         <div className="fixed inset-0 -z-0">
           <DayRoomBackdrop />
+          {/* Dimmed like the pause menu, so the card stands out. */}
+          <div className="absolute inset-0" style={{ background: "rgba(10,6,3,.55)", backdropFilter: "blur(2px)" }} />
         </div>
       )}
       <div className="relative min-h-screen px-4 py-8 max-w-md mx-auto">
@@ -153,7 +156,7 @@ export default function Account() {
               </Button>
             </Link>
           )}
-          <h1 className={`font-display text-3xl${welcome ? " welcome-title" : ""}`}>{welcome ? "Cozy Corner" : "Account"}</h1>
+          <h1 className={welcome ? "font-display text-3xl welcome-title" : "font-serif font-bold text-3xl"}>{welcome ? "Cozy Corner" : "Account"}</h1>
         </div>
 
         {notice && (
@@ -162,7 +165,12 @@ export default function Account() {
           </p>
         )}
 
-        {view.name === "loading" && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {view.name === "loading" && (
+          <section className={`rounded-2xl border-2 p-8 flex flex-col items-center gap-3 ${panelClass()}`} style={panelCard()} data-testid="account-loading">
+            <Loader2 className="w-10 h-10 animate-spin text-primary" />
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          </section>
+        )}
 
         {view.name === "welcome-google" && (
           <Card title="Continue with Google">
@@ -360,11 +368,12 @@ export default function Account() {
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="bg-card border border-border rounded-md p-5">
-      <h2 className="font-serif text-lg mb-4 text-primary flex items-center gap-2">
-        <UserRound className="w-5 h-5" />
-        {title}
-      </h2>
+    // The pause menu's card (pages/Game.tsx GameDialog): same wood / porcelain look.
+    <section
+      className={`rounded-2xl border-2 p-6 [&_input]:bg-black/30 [&_input]:border-amber-100/35 [&_input]:text-amber-50 ${panelClass()}`}
+      style={panelCard()}
+    >
+      <h2 className="font-serif text-3xl mb-4 text-primary text-center">{title}</h2>
       {children}
     </section>
   );
@@ -471,11 +480,15 @@ function RegisterForm({ onCancel, onDone }: { onCancel: () => void; onDone: (a: 
       submitLabel="Create account"
       onCancel={onCancel}
       onSubmit={submit(async () => {
-        const r = await createAccount(email, password, name);
+        // Shown in the profile instead of the email (same rules as the server).
+        const n = name.trim();
+        if (n.length < 2) throw new AccountError("Please enter a name (at least 2 characters).");
+        if (!/^[\p{L}\p{N} _.'-]+$/u.test(n)) throw new AccountError("Names can use letters, numbers, spaces and . _ ' -");
+        const r = await createAccount(email, password, n);
         onDone(r.account, r.emailSent);
       })}
     >
-      <Field id="name" label="Name (optional)" value={name} onChange={setName} autoComplete="nickname" maxLength={24} />
+      <Field id="name" label="Name" value={name} onChange={setName} autoComplete="nickname" maxLength={24} hint="Shown on your profile." />
       <Field id="email" label="Email" type="email" inputMode="email" value={email} onChange={setEmail} autoComplete="email" />
       <Field id="password" label="Password" type="password" value={password} onChange={setPassword} autoComplete="new-password" hint="At least 8 characters." />
     </FormCard>

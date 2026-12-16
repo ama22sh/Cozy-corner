@@ -94,35 +94,27 @@ function LevelCover({
   const done = !!result?.completed;
   const timed = !!lvl.constraints?.timeLimit;
 
-  if (locked) {
-    return (
-      <div
-        className="relative aspect-[3/4] rounded-r-md rounded-l-sm border border-dashed border-border bg-black/25 flex flex-col items-center justify-center gap-2 text-muted-foreground/60"
-        data-testid={`level-${lvl.id}-locked`}
-      >
-        <Lock className="w-6 h-6" />
-        <div className="font-serif text-lg">{lvl.id}</div>
-      </div>
-    );
-  }
-
   const L = look();
   const milestone = MILESTONES.find((m) => m.level === lvl.id);
   const [light, dark] = isOcean() ? (OCEAN_COVER.map(tint) as [string, string]) : COVER;
-  return (
-    <Link href={`/play/${lvl.id}`}>
+  const cover = (
       <button
+        type="button"
+        disabled={locked}
         className={`level-cover group relative w-full aspect-[3/4] rounded-r-md rounded-l-sm overflow-hidden text-left ${
           current ? `ring-2 ${L.ring} ring-offset-2 ring-offset-background` : ""
-        }`}
+        } ${locked ? "cursor-not-allowed" : ""}`}
         style={{
           background: `linear-gradient(160deg, ${light} 0%, ${dark} 100%)`,
           boxShadow: current
             ? tint(L.glow)
             : tint("0 6px 14px rgba(0,0,0,.4)"),
-          opacity: done || current ? 1 : 0.88,
+          // Locked: the same book, a little dimmed, with a lock on top.
+          opacity: done || current ? 1 : locked ? 1 : 0.88,
+          filter: locked ? "brightness(.55) saturate(.7)" : undefined,
         }}
-        data-testid={`level-${lvl.id}`}
+        aria-label={locked ? `Level ${lvl.id}: locked` : undefined}
+        data-testid={locked ? `level-${lvl.id}-locked` : `level-${lvl.id}`}
         data-current={current || undefined}
       >
         {/* spine */}
@@ -153,7 +145,8 @@ function LevelCover({
                 instead of crossing the frame. */}
             {milestone && (
               <div
-                className="absolute bottom-full left-[6%] right-[6%] mb-1 flex items-end justify-center pointer-events-none"
+                // Locked: no stars, so the rewards drop into their row and leave room for the lock.
+                className={`absolute ${locked ? "bottom-0" : "bottom-full mb-1"} left-[6%] right-[6%] flex items-end justify-center pointer-events-none`}
                 data-testid={`level-${lvl.id}-reward`}
               >
                 <RewardPreview rewards={milestone.rewards} collected={done} />
@@ -165,7 +158,7 @@ function LevelCover({
               <span className={`flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider ${L.play} rounded-full px-2 py-0.5 shadow`}>
                 <Play className="w-3 h-3 fill-current" /> Play
               </span>
-            ) : (
+            ) : locked ? null : (
               <Stars value={0} />
             )}
           </div>
@@ -175,9 +168,24 @@ function LevelCover({
           <div className={`absolute top-0 left-[22%] w-3 h-6 ${L.ribbon} shadow`} style={{ clipPath: "polygon(0 0,100% 0,100% 100%,50% 75%,0 100%)" }} />
         )}
         {/* sheen */}
-        <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/0 to-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
+        {!locked && (
+          <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/0 to-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
+        )}
       </button>
-    </Link>
+  );
+  if (!locked) return <Link href={`/play/${lvl.id}`}>{cover}</Link>;
+  // The lock sits outside the dimmed book, so it stays bright.
+  return (
+    <div className="relative">
+      {cover}
+      {/* A plain, see-through lock on the dimmed cover, in the gap between the level name and the rewards. */}
+      <div className="absolute inset-x-0 top-[63%] -translate-y-1/2 flex justify-center pl-[8%] pointer-events-none" data-testid={`level-${lvl.id}-lock`}>
+        <Lock
+          className="w-6 h-6"
+          style={{ color: "hsl(40 60% 85% / .55)", filter: "drop-shadow(0 2px 3px rgba(0,0,0,.5))" }}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -227,7 +235,7 @@ export default function LevelSelect() {
               <span className="hidden sm:inline">Home</span>
             </Button>
           </Link>
-          <h1 className="font-display text-2xl sm:text-3xl text-primary truncate" style={ocean ? { color: tint("#eef6fd") } : undefined}>
+          <h1 className="font-serif font-bold text-2xl sm:text-3xl text-primary truncate" style={ocean ? { color: tint("#eef6fd") } : undefined}>
             Choose a Level
           </h1>
           <div className="flex-1" />

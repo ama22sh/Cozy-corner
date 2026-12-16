@@ -20,7 +20,19 @@ type TipDef = {
 
 const fmtTime = (s: number) => (s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s} seconds`);
 
+/** The level that reminds players the room itself can be tapped (lamp, quote and so on). */
+export const ROOM_TIP_LEVEL = 11;
+
 const DEFS: TipDef[] = [
+  {
+    id: "lamp",
+    has: (l) => l.id === ROOM_TIP_LEVEL,
+    tip: () => ({
+      title: "Your room is alive",
+      text: "Tap the lamp to switch the light off or on, and tap the quote on the wall to read it. Look around: other things in the room can be tapped too!",
+      target: "lamp",
+    }),
+  },
   {
     id: "rotate",
     has: (l) => l.books.some((b) => b.rotatable),

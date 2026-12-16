@@ -37,7 +37,21 @@ function union(a: Box | null, b: Box | null): Box | null {
 
 const q = (sel: string) => document.querySelector(sel);
 
+/** The part of a box on screen (the menu painting is larger than the screen on some phones). */
+function onScreen(b: Box | null): Box | null {
+  if (!b) return null;
+  const c = { left: Math.max(4, b.left), top: Math.max(4, b.top), right: Math.min(window.innerWidth - 4, b.right), bottom: Math.min(window.innerHeight - 4, b.bottom) };
+  return c.right > c.left && c.bottom > c.top ? c : null;
+}
+
 function targetBox(t: TutorialTarget): Box | null {
+  if (t.startsWith("menu-")) {
+    const id = t.slice(5);
+    // The counters top right; every other target is an area of the room (its touch shape).
+    if (id === "wallet") return onScreen(boxOf(q('[data-testid="room-menu"] [data-testid="wallet"]')));
+    if (id === "books") return onScreen(boxOf(q('[data-testid="room-menu"] [data-testid="books-meter"]')));
+    return onScreen(boxOf(q(`[data-testid="zone-${id}"]`)));
+  }
   switch (t) {
     // The cupboard's layer has 40px of padding around it (Game.tsx).
     case "cupboard":
@@ -56,6 +70,11 @@ function targetBox(t: TutorialTarget): Box | null {
       return boxOf(q('[data-game-root] [data-testid="books-meter"]'));
     case "pause":
       return boxOf(q('[data-testid="button-pause"]'));
+    // The wall lamp, or the firefly jar in the forest theme (it can sit at the screen edge).
+    case "lamp":
+      return onScreen(boxOf(q('[data-testid="wall-lamp"]') ?? q('[data-testid="firefly-jar"]')));
+    default:
+      return null;
   }
 }
 
@@ -296,7 +315,7 @@ export function TutorialFinish({ title, text, onDone }: { title: string; text: s
  * finger taps on it and a bubble says what to do. Only the tablet can be
  * touched (blockers cover the rest of the screen around it).
  */
-export function MenuPointer({ title, text, onSkip }: { title: string; text: string; onSkip: () => void }) {
+export function MenuPointer({ title, text, onSkip, step }: { title: string; text: string; onSkip: () => void; step?: string }) {
   // The tablet itself (pages/RoomMenu.tsx TABLET), not the whole table around it.
   const tablet = useMeasured(() => boxOf(q('[data-testid="menu-tablet"]')), "menu");
   const [bubbleH, setBubbleH] = useState(120);
@@ -359,6 +378,7 @@ export function MenuPointer({ title, text, onSkip }: { title: string; text: stri
           </button>
         </div>
         <p className="font-serif text-[15px] leading-snug">{text}</p>
+        {step && <span className="text-xs text-muted-foreground tabular-nums">{step}</span>}
       </div>
     </>
   );

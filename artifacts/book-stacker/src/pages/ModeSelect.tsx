@@ -4,6 +4,7 @@
  * Puzzle Mode are wide cards stacked on the right. On narrow screens the
  * cards stack in one column.
  */
+import { SlowSpinner } from "@/components/SlowSpinner";
 import { Link, useLocation } from "wouter";
 import { motion } from "framer-motion";
 import { ArrowLeft, ChevronRight, Lock } from "lucide-react";
@@ -55,7 +56,7 @@ export default function ModeSelect() {
             <ArrowLeft className="w-4 h-4 mr-1" /> Home
           </Button>
         </Link>
-        <h1 className="font-display text-3xl sm:text-4xl text-primary tracking-tight">Mode Selection</h1>
+        <h1 className="font-serif font-bold text-3xl sm:text-4xl text-primary tracking-tight">Mode Selection</h1>
         <div className="w-[76px]" />
       </header>
 
@@ -96,7 +97,8 @@ function ModeCard({ mode, index, className = "", tall }: { mode: Mode; index: nu
       aria-label={soon ? `${mode.title} (coming soon)` : mode.title}
       data-testid={`mode-${mode.id}`}
     >
-      {/* Picture */}
+      {/* Picture (a spinner under it shows if it's slow to arrive) */}
+      <SlowSpinner />
       <img
         src={mode.picture}
         alt=""

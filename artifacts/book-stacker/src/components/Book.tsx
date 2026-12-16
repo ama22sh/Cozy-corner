@@ -370,6 +370,20 @@ const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"
 const ROW_PAD = 5;
 
 /**
+ * How far (px) a flat book's drawing moves down when it sits on `rowLayer`
+ * instead of its default layer (see layerTop below). The drop preview draws
+ * its book once at the default layer and adds this to its position, so moving
+ * between layers slides the preview instead of redrawing the book.
+ */
+export function rowLayerShift(book: BookData, rotated: boolean, cellSize: number, rowLayer: number): number {
+  const { h: layersTall } = getBookDims(book, rotated);
+  if (layersTall > LAYERS) return 0; // standing books don't use it
+  const bookThick = (cellSize - 2 * ROW_PAD) / LAYERS;
+  const layerPx = cellSize / LAYERS;
+  return (rowLayer - (LAYERS - layersTall)) * (bookThick - layerPx);
+}
+
+/**
  * How many volumes a piece holds. Lying flat: one book per layer, so a pile
  * of 1, 2 or 3 books is 1, 2 or 3 layers tall. Standing upright: the three
  * books of a full pile. A big book is a single large volume covering its

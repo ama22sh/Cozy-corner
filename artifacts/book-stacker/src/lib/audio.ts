@@ -24,12 +24,31 @@ const MUSIC_FADE_IN = 3.5;
 const MUSIC_FADE_OUT = 4;
 
 const BASE = (import.meta.env.BASE_URL ?? "/").replace(/\/?$/, "/");
+
+/**
+ * A sound file's bytes, or null. XMLHttpRequest rather than fetch(): the
+ * Android app opens the game from file:// (packed in the APK), which fetch()
+ * refuses; file:// answers with status 0 on success.
+ */
+function loadBytes(url: string): Promise<ArrayBuffer | null> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("GET", url);
+    xhr.responseType = "arraybuffer";
+    xhr.onload = () => {
+      const ok = xhr.status === 200 || (xhr.status === 0 && (xhr.response as ArrayBuffer | null)?.byteLength);
+      resolve(ok ? (xhr.response as ArrayBuffer) : null);
+    };
+    xhr.onerror = () => resolve(null);
+    xhr.send();
+  });
+}
 /** The two background tracks the player chooses between in Settings. */
 /** Background music: royalty-free tracks from Pixabay (Pixabay Content License). */
 export const MUSIC_TRACKS = {
-  coffee: { label: "Coffee Shop Jazz", file: "audio/music/coffee-shop-jazz-pixabay.mp3" },
-  cozy: { label: "Cozy Coffee", file: "audio/music/cozy-coffee.mp3" },
-  fog: { label: "Jazz Piano Fog", file: "audio/music/jazz-piano-fog.mp3" },
+  coffee: { label: "Track 1", file: "audio/music/coffee-shop-jazz-pixabay.mp3" },
+  cozy: { label: "Track 2", file: "audio/music/cozy-coffee.mp3" },
+  fog: { label: "Track 3", file: "audio/music/jazz-piano-fog.mp3" },
 } as const;
 export type MusicTrack = keyof typeof MUSIC_TRACKS;
 /** Volume sliders sit at this by default; it gives the levels above. */
@@ -50,12 +69,13 @@ export type AudioPrefs = {
  * `maxGain`: the most a very quiet file may be boosted (default 12).
  */
 const SFX = {
-  pick: { files: ["pick-a", "pick-c", "pick-d"], db: -33, max: 0.55 },
-  place: { files: ["place-a", "place-b"], db: -27, max: 0.6 },
+  pick: { files: ["pick-a", "pick-c", "pick-d"], db: -30, max: 0.55 },
+  place: { files: ["place-a", "place-b"], db: -24, max: 0.6 },
   invalid: { files: ["invalid"], db: -33, max: 0.9 },
-  perfect: { files: ["perfect"], db: -29, max: 1.8 },
-  win: { files: ["win"], db: -27, max: 2.6 },
-  lose: { files: ["lose"], db: -30, max: 2.2 },
+  // Win, lose and perfect (also the purchase sounds) a little louder: +3 dB.
+  perfect: { files: ["perfect"], db: -26, max: 1.8 },
+  win: { files: ["win"], db: -24, max: 2.6 },
+  lose: { files: ["lose"], db: -27, max: 2.2 },
   bookOpen: { files: ["book-open"], db: -31, max: 1.2 },
   pageFlip: { files: ["page-flip"], db: -34, max: 1.0 },
   correct: { files: ["correct"], db: -29, max: 1.5 },
@@ -205,6 +225,19 @@ class AudioEngine {
     return this.sfxOn;
   }
 
+  /**
+   * When a new sound should start. Phones run the audio with a large buffer, so
+   * "now" on the audio clock can already be past by the time a sound is
+   * scheduled: its fade-in is then skipped and it starts at full volume (heard
+   * as a pop or burst). Starting a little ahead keeps every fade-in. Returns
+   * null while the audio is still waking up (after a pause or on first touch):
+   * sounds queued then would all play together on resume, so they are dropped.
+   */
+  private startTime(ctx: AudioContext): number | null {
+    if (ctx.state !== "running") return null;
+    return ctx.currentTime + 0.02;
+  }
+
   /** Lazy-init on first user gesture. Always tries to resume. */
   private ensure(): AudioContext | null {
     if (!AudioCtor) return null;
@@ -262,9 +295,8 @@ class AudioEngine {
     Object.values(SFX).forEach((s) => s.files.forEach((f) => files.add(f)));
     files.forEach(async (name) => {
       try {
-        const res = await fetch(`${BASE}audio/sfx/${name}.mp3`);
-        if (!res.ok) return;
-        const data = await res.arrayBuffer();
+        const data = await loadBytes(`${BASE}audio/sfx/${name}.mp3`);
+        if (!data) return;
         const buf = await ctx.decodeAudioData(data);
         this.buffers.set(name, analyse(buf));
       } catch {
@@ -285,6 +317,8 @@ class AudioEngine {
     const file = def.files[Math.floor(Math.random() * def.files.length)];
     const clip = this.buffers.get(file);
     if (!clip) return false;
+    const t = this.startTime(ctx);
+    if (t === null) return true; // still waking up: skip rather than pile up
     // Don't stack the same sound on itself when events fire in quick bursts.
     const nowMs = performance.now();
     const last = this.lastPlayed.get(name) ?? 0;
@@ -302,7 +336,6 @@ class AudioEngine {
     const dur = Math.min(clip.end - clip.start, def.max) / rate;
     const fadeOut = Math.min(0.25, dur * 0.35);
     const g = ctx.createGain();
-    const t = ctx.currentTime;
     // Short fade-in so the start never clicks; a soft fade at the end.
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(level, t + 0.01);
@@ -324,10 +357,11 @@ class AudioEngine {
     if (!this.sfxOn) return;
     const ctx = this.ensure();
     if (!ctx || !this.sfxGain) return;
+    const now = this.startTime(ctx);
+    if (now === null) return; // still waking up: skip rather than pile up
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = opts.type ?? "sine";
-    const now = ctx.currentTime;
     osc.frequency.setValueAtTime(opts.freq, now);
     if (opts.endFreq) {
       osc.frequency.exponentialRampToValueAtTime(
@@ -412,13 +446,13 @@ class AudioEngine {
   /** Lifting a book off the shelf. */
   pick() {
     if (this.play("pick")) return;
-    this.envBlip({ type: "sine", freq: 480, endFreq: 360, duration: 0.09, peak: 0.06 });
+    this.envBlip({ type: "sine", freq: 480, endFreq: 360, duration: 0.09, peak: 0.085 });
   }
 
   /** Setting a book down on the shelf. */
   place() {
     if (this.play("place")) return;
-    this.envBlip({ type: "sine", freq: 200, endFreq: 120, duration: 0.18, peak: 0.11 });
+    this.envBlip({ type: "sine", freq: 200, endFreq: 120, duration: 0.18, peak: 0.15 });
   }
 
   /** Book can't go there — a soft bump, never a buzzer. */
@@ -431,6 +465,78 @@ class AudioEngine {
   perfect() {
     if (this.play("perfect", { minGapMs: 300 })) return;
     this.arp([880, 1175, 1568], 80, 0.45, 0.09);
+  }
+
+  /**
+   * The gold outline show on a won level (components/WinShine.tsx): a soft bell
+   * note as each book's outline starts, rising up a pentatonic scale from left
+   * to right, then a light shimmer while the band of light sweeps across.
+   * Scheduled on the audio clock so it stays in step with the animation.
+   */
+  winShine(books: number, stepMs: number, sweepAtMs: number, sweepMs: number) {
+    if (!this.sfxOn) return;
+    const ctx = this.ensure();
+    if (!ctx || !this.sfxGain) return;
+    const t0 = this.startTime(ctx);
+    if (t0 === null) return;
+    this.duckMusic(2.2, 0.5);
+    const out = this.sfxGain;
+
+    // One bell: a sine with a faint, quickly fading inharmonic overtone (2.76×)
+    // and an octave shimmer, so it rings like a small glockenspiel bar.
+    const bell = (at: number, f: number, peak: number) => {
+      const parts: [number, number, number][] = [
+        [1, 1, 0.9],
+        [2.76, 0.22, 0.35],
+        [2, 0.12, 0.6],
+      ];
+      for (const [mul, amp, decay] of parts) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f * mul, at);
+        g.gain.setValueAtTime(0, at);
+        g.gain.linearRampToValueAtTime(peak * amp, at + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+        osc.connect(g).connect(out);
+        osc.start(at);
+        osc.stop(at + decay + 0.05);
+      }
+    };
+
+    // C major pentatonic from C6 upward; long shelves use every note once, evenly spread.
+    const scale = [1047, 1175, 1319, 1568, 1760, 2093, 2349, 2637, 3136, 3520];
+    const notes = Math.max(1, Math.min(books, 12));
+    for (let k = 0; k < notes; k++) {
+      const i = notes === 1 ? 0 : Math.round((k * (books - 1)) / (notes - 1));
+      const f = scale[Math.round((k * (scale.length - 1)) / Math.max(1, notes - 1))];
+      bell(t0 + (i * stepMs) / 1000, f, 0.05);
+    }
+
+    // The sweep: airy noise through a band-pass gliding upwards, rising then fading.
+    const len = sweepMs / 1000 + 0.3;
+    const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * len), ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let n = 0; n < data.length; n++) data[n] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.value = 3;
+    const ts = t0 + sweepAtMs / 1000;
+    bp.frequency.setValueAtTime(2200, ts);
+    bp.frequency.exponentialRampToValueAtTime(7500, ts + len);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0, ts);
+    ng.gain.linearRampToValueAtTime(0.045, ts + len * 0.45);
+    ng.gain.linearRampToValueAtTime(0, ts + len);
+    noise.connect(bp).connect(ng).connect(out);
+    noise.start(ts);
+    noise.stop(ts + len + 0.05);
+    // A quiet high sparkle as the light passes the middle.
+    bell(ts + len * 0.4, 2093, 0.03);
+    bell(ts + len * 0.4 + 0.07, 2637, 0.025);
+    bell(ts + len * 0.4 + 0.14, 3136, 0.02);
   }
 
   /** Level complete. */
@@ -489,6 +595,9 @@ class AudioEngine {
     const el = this.music ?? new Audio();
     if (!this.music) {
       el.preload = "auto";
+      // A new player starts at full volume; the fade-in only begins once it
+      // plays, so on a phone the first tap gave a loud burst. Start silent.
+      el.volume = 0;
       el.addEventListener("timeupdate", () => {
         // Fade out near the end, then start the track again.
         if (!el.duration || !isFinite(el.duration)) return;
@@ -514,6 +623,8 @@ class AudioEngine {
     if (!this.music) this.loadTrack();
     const el = this.music!;
     if (this.switching || (!el.paused && this.musicTarget === this.musicLevel())) return;
+    // Start from the current (faded) volume, never the player's own level.
+    this.applyMusicVolume();
     el.play().then(
       () => {
         if (!this.switching) this.fadeMusic(this.musicLevel(), MUSIC_FADE_IN);

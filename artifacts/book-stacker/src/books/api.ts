@@ -2,10 +2,11 @@
  * Real books for the library: public-domain classics served by our API
  * server (/api/books), which gets them from Project Gutenberg.
  */
-export type BookCategory = "romance" | "fantasy" | "mystery" | "adventure" | "horror" | "scifi" | "philosophy";
+export type BookCategory = "romance" | "growingup" | "fantasy" | "mystery" | "adventure" | "horror" | "scifi" | "philosophy";
 
 export const BOOK_CATEGORIES: { id: BookCategory; label: string }[] = [
   { id: "romance", label: "Romance" },
+  { id: "growingup", label: "Coming of Age" },
   { id: "fantasy", label: "Fantasy" },
   { id: "mystery", label: "Mystery" },
   { id: "adventure", label: "Adventure" },

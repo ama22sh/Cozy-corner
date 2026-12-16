@@ -124,7 +124,7 @@ function StoryLibraryOpen() {
         </header>
 
         <div className="text-center mb-6">
-          <h1 className="font-display pb-5 text-4xl sm:text-5xl text-primary tracking-tight">
+          <h1 className="font-serif font-bold pb-5 text-4xl sm:text-5xl text-primary tracking-tight">
             Library
           </h1>
         </div>

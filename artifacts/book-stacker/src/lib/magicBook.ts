@@ -11,10 +11,10 @@ import { loadProgress, recordLevelResult } from "@/lib/storage";
 const KEY = "book-stacker-magic-book-v1";
 const EVENT = "book-stacker-magic-book-changed";
 
-/** Legendary books are bought with notes only. One Magical Book: 5 notes. */
-export const MAGIC_BOOK_PRICE = 5;
+/** Legendary books are bought with notes only. One Magical Book: 3 notes. */
+export const MAGIC_BOOK_PRICE = 3;
 /** The bundle: three books for a little less. */
-export const MAGIC_BUNDLE = { count: 3, price: 13 };
+export const MAGIC_BUNDLE = { count: 3, price: 8 };
 
 export function loadMagicBooks(): number {
   try {

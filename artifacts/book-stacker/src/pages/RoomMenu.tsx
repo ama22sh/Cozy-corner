@@ -29,9 +29,9 @@ import { loadSavedGame } from "@/lib/savedGame";
 import { levels } from "@/game/levels";
 import { FEATURE_LEVEL, useUnlocks } from "@/lib/unlocks";
 import { audio } from "@/lib/audio";
-import { adBookStandIn, adsAvailable, useAdBookSlot } from "@/lib/ads";
-import { MENU_POINTER, TUTORIAL_LEVEL, setTutorialDone, tutorialPending } from "@/lib/tutorial";
-import { MenuPointer } from "@/components/Tutorial";
+import { adBookStandIn, adsAvailable, useAdBookSlot, useAdsRemoved } from "@/lib/ads";
+import { MENU_POINTER, TUTORIAL_LEVEL, menuTour, menuTourPending, setMenuTourSeen, setTutorialDone, tutorialPending } from "@/lib/tutorial";
+import { MenuPointer, TutorialGuide } from "@/components/Tutorial";
 
 /** The painting: public/menu_room_day.png, the original with softer lighting (made with ElevenLabs; the original bright one is menu_room_day_bright.png; the first version is menu_room_day_v1.png). */
 const IMAGE = "menu_room_day.png";
@@ -186,6 +186,8 @@ function roundedPath(pts: [number, number][], r = 9): string {
 const PATHS = Object.fromEntries(ZONES.map((z) => [z.id, roundedPath(z.points)])) as Record<ZoneId, string>;
 /** Middle of the window, where the game's name sits (painting px). */
 const TITLE_X = 397;
+/** Where the floating "Cozy Corner" title sits, in painting px (area names are kept off it). */
+const TITLE_BOX = { x0: TITLE_X - 125, x1: TITLE_X + 125, y0: 128, y1: 262 };
 
 /** The glowing borders (whole outlines, where they differ from the touch areas). */
 const OUTLINES = Object.fromEntries(ZONES.map((z) => [z.id, roundedPath(z.outline ?? z.points)])) as Record<ZoneId, string>;
@@ -211,8 +213,10 @@ const AD_SKEW = { x: -25.2, y: 8 };
 
 function RoomAdBook({ hidden }: { hidden: boolean }) {
   const [el, setEl] = useState<HTMLDivElement | null>(null);
-  useAdBookSlot(el, !hidden, AD_SKEW);
-  if (!adsAvailable()) return null;
+  // Remove ads bought: no ad on the book (the app drops it when the slot goes).
+  const removed = useAdsRemoved();
+  useAdBookSlot(removed ? null : el, !hidden, AD_SKEW);
+  if (!adsAvailable() || removed) return null;
   return (
     <div
       ref={setEl}
@@ -280,7 +284,10 @@ function useLabelsOnScreen(ready: boolean) {
         const [x, y] = z.at;
         const clamp = (v: number, lo: number, hi: number) => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)));
         const nx = clamp(x, view.x0 + m + w / 2, view.x1 - m - w / 2);
-        const ny = clamp(y, view.y0 + m + h / 2, view.y1 - m - h / 2);
+        let ny = clamp(y, view.y0 + m + h / 2, view.y1 - m - h / 2);
+        // Pushed in from a cut-off edge onto the "Cozy Corner" title (narrow screens): drop below the title.
+        const hitsTitle = nx + w / 2 > TITLE_BOX.x0 && nx - w / 2 < TITLE_BOX.x1 && ny + h / 2 > TITLE_BOX.y0 && ny - h / 2 < TITLE_BOX.y1;
+        if (hitsTitle) ny = TITLE_BOX.y1 + h / 2 + 4;
         if (Math.abs(nx - x) > 0.5 || Math.abs(ny - y) > 0.5) next[z.id] = [nx - x, ny - y];
       }
       setShift((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
@@ -294,6 +301,72 @@ function useLabelsOnScreen(ready: boolean) {
 
   return { refs, shift };
 }
+
+/**
+ * The painting, alive: an 8-second loop of the same picture (clouds and a bird
+ * outside the window, the chest sparkling), with a camera that never moves, so
+ * every touch area still matches. It sits over the still painting and fades in
+ * once it is really playing; until then (or if it can't play) the still shows.
+ *
+ * Kept cheap: the phone's video decoder does the work; it pauses whenever the
+ * app is in the background; it is skipped with "reduce motion" on and on
+ * low-memory phones. The video is a little wider than 16:9 (1888×1072), so it is
+ * stretched by under 1% to the painting's box (invisible), keeping alignment.
+ */
+const VIDEO = "menu_room_day.mp4";
+const videoAllowed = () => {
+  try {
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return false;
+    const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    return !(mem !== undefined && mem <= 2);
+  } catch {
+    return false;
+  }
+};
+
+function RoomVideo() {
+  const [allowed] = useState(videoAllowed);
+  const [playing, setPlaying] = useState(false);
+  const ref = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return undefined;
+    const sync = () => {
+      if (document.visibilityState === "hidden") v.pause();
+      else void v.play().catch(() => {});
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, [allowed]);
+  if (!allowed) return null;
+  return (
+    <video
+      ref={ref}
+      src={`${import.meta.env.BASE_URL}${VIDEO}`}
+      muted
+      loop
+      playsInline
+      autoPlay
+      preload="auto"
+      disablePictureInPicture
+      aria-hidden
+      onPlaying={() => setPlaying(true)}
+      onError={() => setPlaying(false)}
+      className="absolute inset-0 w-full h-full select-none pointer-events-none transition-opacity duration-700"
+      style={{ objectFit: "fill", opacity: playing ? 1 : 0 }}
+      data-testid="room-video"
+    />
+  );
+}
+
+/** The room painting and where each area's name sits on it (How to Play draws a map of the menu from this). */
+export const MENU_MAP = {
+  src: IMAGE,
+  w: IMAGE_W,
+  h: IMAGE_H,
+  areas: ZONES.map((z) => ({ id: z.id, name: z.id === "continue" ? "Play" : z.name, at: z.at })),
+};
 
 export default function RoomMenu() {
   const [, setLocation] = useLocation();
@@ -365,6 +438,19 @@ export default function RoomMenu() {
   const labels = useLabelsOnScreen(ready);
   // The first-time lesson is still to come: a pointer at the tablet, which says "Play" and opens it.
   const [lesson, setLesson] = useState(tutorialPending);
+  // Before the pointer: a tour of the room, one area at a time (null once it is over).
+  const [tour] = useState(() => menuTour(FEATURE_LEVEL.library));
+  const [tourIdx, setTourIdx] = useState<number | null>(() => (menuTourPending() ? 0 : null));
+  const tourStep = tourIdx !== null ? (tour[tourIdx] ?? null) : null;
+  useEffect(() => {
+    if (tourIdx !== null && tourIdx >= tour.length) setMenuTourSeen();
+  }, [tourIdx, tour.length]);
+  const skipLesson = () => {
+    audio.click();
+    setTutorialDone();
+    setLesson(false);
+    setTourIdx(null);
+  };
   // A new player (no level finished, nothing in progress) sees "Play" on the tablet, not "Continue".
   const [newPlayer] = useState(() => !loadSavedGame() && !Object.values(loadProgress().levels).some((l) => l.completed));
   const nameOf = (z: Zone) => (z.id === "continue" && (newPlayer || lesson) ? "Play" : z.name);
@@ -404,6 +490,17 @@ export default function RoomMenu() {
           onError={() => setReady(true)}
           className="absolute inset-0 w-full h-full select-none pointer-events-none"
         />
+        <RoomVideo />
+        {/* The painting (and its video) has a small break in the tablet's dark top
+            frame where the table shows through: closed with the frame's colour,
+            under the glow so it is lit like the rest of the frame. */}
+        <svg viewBox={`0 0 ${IMAGE_W} ${IMAGE_H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden>
+          <filter id="tablet-seam" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation=".3" />
+          </filter>
+          <polygon points="598,500.4 616,497.9 616,501.9 598,503.8" fill="#031d3c" filter="url(#tablet-seam)" />
+        </svg>
+
         {/* Glow: soft gold light inside each object, faint in the middle and
             growing brighter towards its edge (a wide blurred stroke clipped to
             the object, no crisp line). The whole layer breathes slowly. */}
@@ -513,18 +610,18 @@ export default function RoomMenu() {
             light sweeps across it now and then. */}
         <g data-testid="room-title">
           <g className="room-title" filter="url(#title-glow)">
-            <text x={TITLE_X} y={165} textAnchor="middle" dominantBaseline="middle">
+            <text x={TITLE_X} y={170} textAnchor="middle" dominantBaseline="middle">
               Cozy
             </text>
-            <text x={TITLE_X} y={228} textAnchor="middle" dominantBaseline="middle">
+            <text x={TITLE_X} y={223} textAnchor="middle" dominantBaseline="middle">
               Corner
             </text>
           </g>
           <g className="room-title-shine" fill="url(#title-shine)">
-            <text x={TITLE_X} y={165} textAnchor="middle" dominantBaseline="middle">
+            <text x={TITLE_X} y={170} textAnchor="middle" dominantBaseline="middle">
               Cozy
             </text>
-            <text x={TITLE_X} y={228} textAnchor="middle" dominantBaseline="middle">
+            <text x={TITLE_X} y={223} textAnchor="middle" dominantBaseline="middle">
               Corner
             </text>
           </g>
@@ -550,24 +647,53 @@ export default function RoomMenu() {
               <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" floodColor="#1a0c03" floodOpacity=".85" />
             </filter>
           </defs>
-          {ZONES.map((z) => (
-            <text
+        </svg>
+          {/* Each name is its own layer (like the title), so its gentle drift is
+              slid smoothly by the graphics chip instead of redrawn pixel by pixel. */}
+          {ZONES.map((z, i) => {
+            // The Library stays shut until its level: dimmed name with a padlock above it.
+            const locked = z.id === "library" && !isUnlocked("library");
+            const x = z.at[0] + (labels.shift[z.id]?.[0] ?? 0);
+            const y = z.at[1] + (labels.shift[z.id]?.[1] ?? 0);
+            const fs = Math.round((z.size ?? 36) * 1.2);
+            return (
+            <svg
               key={z.id}
+              viewBox={`0 0 ${IMAGE_W} ${IMAGE_H}`}
+              preserveAspectRatio="none"
+              className="room-label-float absolute inset-0 w-full h-full pointer-events-none"
+              style={{ animationDelay: `${-((i * 1.7) % 6).toFixed(1)}s` }}
+              aria-hidden
+            >
+            {locked && (
+              // Same lock as on locked levels (Levels screen): the plain outline in pale, see-through gold.
+              <g transform={`translate(${x} ${y - fs * 1.05}) scale(${fs / 24}) translate(-12 -12)`} className="room-lock" data-testid="library-lock">
+                {/* A dark edge under it so the pale lock reads on the bright wall. */}
+                <g className="room-lock-edge">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </g>
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </g>
+            )}
+            <text
               ref={(el) => {
                 labels.refs.current[z.id] = el;
               }}
-              x={z.at[0] + (labels.shift[z.id]?.[0] ?? 0)}
-              y={z.at[1] + (labels.shift[z.id]?.[1] ?? 0)}
+              x={x}
+              y={y}
               textAnchor="middle"
               dominantBaseline="middle"
-              className={`room-label${active === z.id ? " is-active" : ""}`}
-              style={z.size ? { fontSize: z.size } : undefined}
+              className={`room-label${active === z.id ? " is-active" : ""}${locked ? " is-locked" : ""}`}
+              style={z.size ? { fontSize: Math.round(z.size * 1.2) } : undefined}
               data-testid={`label-${z.id}`}
             >
               {nameOf(z)}
             </text>
-          ))}
-        </svg>
+            </svg>
+            );
+          })}
 
         <RoomAdBook hidden={showDaily} />
 
@@ -621,16 +747,22 @@ export default function RoomMenu() {
         </div>
       )}
 
-      {lesson && ready && (
-        <MenuPointer
-          title={MENU_POINTER.title}
-          text={MENU_POINTER.text}
-          onSkip={() => {
+      {lesson && ready && tourStep && (
+        <TutorialGuide
+          step={tourStep}
+          stepNo={tourIdx!}
+          total={tour.length + 1}
+          spot={null}
+          note={null}
+          onNext={() => {
             audio.click();
-            setTutorialDone();
-            setLesson(false);
+            setTourIdx((i) => (i === null ? null : i + 1));
           }}
+          onSkip={skipLesson}
         />
+      )}
+      {lesson && ready && !tourStep && (
+        <MenuPointer title={MENU_POINTER.title} text={MENU_POINTER.text} onSkip={skipLesson} step={`${tour.length + 1} / ${tour.length + 1}`} />
       )}
 
       <DailyRewardModal open={showDaily} onClose={() => setShowDaily(false)} onClaimed={() => setRefresh((n) => n + 1)} />

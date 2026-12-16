@@ -18,6 +18,8 @@ export type SavedGame = {
   history: PlacedBook[][];
   /** Time played so far (ms); the clock carries on from here. */
   elapsedMs?: number;
+  /** A power-up was used in the level (it then gives one star less). */
+  poweredUp?: boolean;
   savedAt: number;
 };
 

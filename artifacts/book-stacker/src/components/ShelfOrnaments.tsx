@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, memo } from "react";
 import type { Decor } from "@/game/types";
 import { leafSvg } from "./OceanDecor";
 
@@ -13,7 +13,7 @@ const EDGE = "hsl(38 75% 64%)";
  * The pediment that sits on top of every shelf: a cornice that rises into
  * a shallow arch, a moulded groove following it, a carved leaf in the
  * centre, square capitals over each column and a rail along the bottom.  */
-export function ShelfCrown({ width, height, capWidth }: { width: number; height: number; capWidth: number }) {
+function ShelfCrownDrawing({ width, height, capWidth }: { width: number; height: number; capWidth: number }) {
   const uid = useId().replace(/:/g, "");
   const W = width;
   const H = height;
@@ -122,7 +122,7 @@ export function ShelfCrown({ width, height, capWidth }: { width: number; height:
 }
 
 /* ───────────────────────── Fluted column ─────────────────────────── */
-export function Pilaster({ width, height }: { width: number; height: number }) {
+function PilasterDrawing({ width, height }: { width: number; height: number }) {
   const flutes = Math.max(2, Math.floor((width - 8) / 5));
   return (
     <div
@@ -156,7 +156,7 @@ export function Pilaster({ width, height }: { width: number; height: number }) {
 
 /* ───────────────────────── Cubby ornaments ──────────────────────────
  * Small illustrations for cubbies that hold a decoration instead of books. */
-export function DecorPiece({ kind, width, height }: { kind: Decor; width: number; height: number }) {
+function DecorPieceDrawing({ kind, width, height }: { kind: Decor; width: number; height: number }) {
   const size = Math.min(width * 0.8, height * 0.88);
   const common = { width: size, height: size, viewBox: "0 0 40 40", "aria-hidden": true } as const;
   let art: React.ReactNode;
@@ -264,7 +264,7 @@ function Rosette({ cx, cy, r }: { cx: number; cy: number; r: number }) {
   );
 }
 
-export function OceanCrown({ width, height, capWidth }: { width: number; height: number; capWidth: number }) {
+function OceanCrownDrawing({ width, height, capWidth }: { width: number; height: number; capWidth: number }) {
   const uid = useId().replace(/:/g, "");
   const W = width;
   const H = height;
@@ -392,7 +392,7 @@ export function OceanCrown({ width, height, capWidth }: { width: number; height:
 }
 
 /** Smooth, plain lacquered column with a rosette block at the top and the bottom. */
-export function OceanPilaster({ width, height }: { width: number; height: number }) {
+function OceanPilasterDrawing({ width, height }: { width: number; height: number }) {
   const block = Math.max(14, width + 2);
   return (
     <div
@@ -433,3 +433,11 @@ export function OceanPilaster({ width, height }: { width: number; height: number
     </div>
   );
 }
+
+// These drawings only change with their size: memo keeps them from being
+// redrawn every time the level re-renders (picking up / dropping a book).
+export const ShelfCrown = memo(ShelfCrownDrawing);
+export const Pilaster = memo(PilasterDrawing);
+export const DecorPiece = memo(DecorPieceDrawing);
+export const OceanCrown = memo(OceanCrownDrawing);
+export const OceanPilaster = memo(OceanPilasterDrawing);

@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
-import { ArrowLeft, Coins, Hammer, Lightbulb, Move } from "lucide-react";
-import { POWERUP_PRICES, buyPowerUp, usePowerUpStock, type PowerUpKind } from "@/lib/powerups";
+import { ArrowLeft, Ban, Check, Coins, Hammer, Lightbulb, Move } from "lucide-react";
+import { POWERUP_PRICES, POWERUPS_PER_NOTE, buyPowerUp, usePowerUpStock, type PowerUpKind } from "@/lib/powerups";
 import { Button } from "@/components/ui/button";
 import { BooksMeter, LifeBooksArt } from "@/components/BooksMeter";
 import { MagicBookShop } from "@/components/MagicBookShop";
 import { NoteIcon, PriceButtons, WalletPill } from "@/components/Currency";
 import { BOOK_PRICES, MAX_BOOKS, buyBooks, useLives } from "@/lib/lives";
-import { useWallet, type Currency, type Price } from "@/lib/wallet";
-import { BILLING_READY, PACKS, formatUsd, purchasePack, type Pack } from "@/lib/billing";
+import { NOTE_TRADES, tradeCoinsForNotes, useWallet, type Currency, type Price } from "@/lib/wallet";
+import { PACKS, REMOVE_ADS, billingAvailable, purchaseMessage, purchasePack, purchaseRemoveAds, usePrice, type Pack } from "@/lib/billing";
+import { adsAvailable, useAdsRemoved } from "@/lib/ads";
 import { SHOW_TEST_TOOLS } from "@/lib/unlocks";
 import { audio } from "@/lib/audio";
+import { panelCard, panelClass } from "@/lib/panelLook";
 
 /** What to say when the player is short of a currency. */
 function shortMessage(price: Price, currency: Currency, have: number) {
@@ -62,7 +64,19 @@ export default function Shop() {
     if (buyPowerUp(kind, currency)) {
       audio.win();
       const name = { hint: "Hint", move: "Move", remove: "Remove block" }[kind];
-      setMessage(`+1 ${name} added!`);
+      const n = currency === "notes" ? POWERUPS_PER_NOTE : 1;
+      setMessage(`+${n} ${name}${n > 1 ? "s" : ""} added!`);
+    }
+  };
+
+  const trade = (notes: number, coins: number) => {
+    if (wallet.coins < coins) {
+      audio.click();
+      return setMessage(`You need ${coins - wallet.coins} more coins.`);
+    }
+    if (tradeCoinsForNotes(notes, coins)) {
+      audio.perfect();
+      setMessage(`+${notes} note${notes === 1 ? "" : "s"} added!`);
     }
   };
 
@@ -77,10 +91,25 @@ export default function Shop() {
     if (r.ok) {
       audio.perfect();
       setMessage(r.test ? `Test purchase: +${what} (no money taken).` : `+${what} added. Thank you!`);
-    } else if (r.reason === "unavailable") {
-      setMessage("Purchases with real money open in the store version of the game.");
-    } else if (r.reason === "failed") {
-      setMessage("The purchase didn't go through. Nothing was charged.");
+    } else {
+      const m = purchaseMessage(r.reason, `Your ${what}`);
+      if (m) setMessage(m);
+    }
+  };
+
+  const noAds = useAdsRemoved();
+  const buyNoAds = async () => {
+    if (buying) return;
+    audio.click();
+    setBuying("remove-ads");
+    const r = await purchaseRemoveAds();
+    setBuying(null);
+    if (r.ok) {
+      audio.perfect();
+      setMessage(r.test ? "Test purchase: ads removed (no money taken)." : "Ads removed. Thank you!");
+    } else {
+      const m = purchaseMessage(r.reason, "Ads");
+      if (m) setMessage(m);
     }
   };
 
@@ -102,11 +131,42 @@ export default function Shop() {
           <ArrowLeft className="w-4 h-4 mr-1" />
           Back
         </Button>
-        <h1 className="font-display text-3xl text-primary">Shop</h1>
+        <h1 className="font-serif font-bold text-3xl text-primary">Shop</h1>
         <div className="flex-1" />
         <WalletPill />
         <BooksMeter />
       </div>
+
+      {/* Remove ads: one-time purchase. Only where ads can show (or once bought). */}
+      {(adsAvailable() || noAds) && (
+        <div
+          className={`rounded-2xl border-2 p-4 mb-8 flex flex-col sm:flex-row items-center gap-4 ${panelClass()}`}
+          style={panelCard()}
+          data-testid="remove-ads-card"
+        >
+          <div className="shrink-0 w-14 h-14 rounded-full grid place-items-center bg-primary/15 text-primary">
+            <Ban className="w-8 h-8" />
+          </div>
+          <div className="flex-1 text-center sm:text-left">
+            <div className="font-serif text-xl text-primary">Remove ads</div>
+          </div>
+          {noAds ? (
+            <div className="shrink-0 flex items-center gap-1.5 rounded-md border border-primary/60 px-4 py-2 text-sm font-semibold text-primary" data-testid="ads-removed">
+              <Check className="w-4 h-4" /> Ads removed
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void buyNoAds()}
+              disabled={!!buying}
+              className="price-shine shrink-0 min-w-[110px] rounded-md px-4 py-2 text-sm font-semibold bg-primary text-primary-foreground border border-primary disabled:opacity-60"
+              data-testid="button-remove-ads"
+            >
+              {buying === "remove-ads" ? "…" : <StorePrice productId={REMOVE_ADS.productId} usd={REMOVE_ADS.usd} />}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Coins & Notes first: the currencies everything below is bought with. */}
       <h2 className="font-serif text-2xl text-primary mb-2" id="get-currency">
@@ -128,7 +188,7 @@ export default function Shop() {
                 type="button"
                 onClick={() => buyPack(p)}
                 disabled={!!buying}
-                className="relative rounded-lg border-2 border-primary/40 bg-card p-4 flex flex-col items-center gap-3 transition-transform hover:-translate-y-0.5 hover:border-primary/70 disabled:opacity-60"
+                className={`relative rounded-2xl border-2 p-4 flex flex-col items-center gap-3 transition-transform hover:-translate-y-0.5 disabled:opacity-60 ${panelClass()}`} style={panelCard()}
                 data-testid={`pack-${p.id}`}
               >
                 {p.tag && (
@@ -141,17 +201,42 @@ export default function Shop() {
                   {p.amount.toLocaleString()}
                 </div>
                 <div className="price-shine w-full rounded-md py-2 text-sm font-semibold bg-primary text-primary-foreground border border-primary">
-                  {buying === p.id ? "…" : formatUsd(p.usd)}
+                  {buying === p.id ? "…" : <StorePrice productId={p.productId} usd={p.usd} />}
                 </div>
               </button>
             ))}
           </div>
+          {cur === "notes" && (
+            <>
+              <div className="text-sm text-muted-foreground font-serif italic mt-4 mb-2">Buy with coins</div>
+              <div className="grid grid-cols-3 gap-3">
+                {NOTE_TRADES.map((t) => (
+                  <button
+                    key={t.notes}
+                    type="button"
+                    onClick={() => trade(t.notes, t.coins)}
+                    className={`rounded-2xl border-2 p-4 flex flex-col items-center gap-3 transition-transform hover:-translate-y-0.5 ${panelClass()}`} style={panelCard()}
+                    data-testid={`trade-notes-${t.notes}`}
+                  >
+                    <div className="flex items-center gap-1.5 font-serif text-2xl text-primary">
+                      <NoteIcon size={17} />
+                      {t.notes}
+                    </div>
+                    <div className="price-shine w-full rounded-md py-2 text-sm font-semibold bg-primary text-primary-foreground border border-primary flex items-center justify-center gap-1">
+                      <Coins className="w-3.5 h-3.5" />
+                      {t.coins.toLocaleString()}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       ))}
-      {!BILLING_READY && (
+      {!billingAvailable() && (
         <p className="text-xs text-muted-foreground text-center mb-2" data-testid="billing-note">
           {SHOW_TEST_TOOLS
-            ? "Test build: real payments aren't connected yet, so packs are added for free (no money taken)."
+            ? "Test build without Google Play: purchases are added for free (no money taken)."
             : "Real-money purchases open in the store version of the game."}
         </p>
       )}
@@ -160,7 +245,7 @@ export default function Shop() {
 
       <div className="grid sm:grid-cols-2 gap-4">
         {items.map((it) => (
-          <div key={it.kind} className="rounded-lg border-2 border-primary/40 bg-card p-6 flex flex-col items-center text-center gap-3">
+          <div key={it.kind} className={`rounded-2xl border-2 p-6 flex flex-col items-center text-center gap-3 ${panelClass()}`} style={panelCard()}>
             <div className="h-16 flex items-end" data-testid={`shop-lives-art-${it.kind}`}>{it.icon}</div>
             <div className="font-serif text-2xl text-primary">{it.title}</div>
             {full ? (
@@ -183,7 +268,7 @@ export default function Shop() {
         {powerUps.map((p) => (
           <div
             key={p.kind}
-            className="rounded-lg border-2 border-primary/40 bg-card p-5 flex flex-col items-center text-center gap-2"
+            className={`rounded-2xl border-2 p-5 flex flex-col items-center text-center gap-2 ${panelClass()}`} style={panelCard()}
             data-testid={`shop-powerup-${p.kind}`}
           >
             <div className="text-amber-400">{p.icon}</div>
@@ -192,13 +277,13 @@ export default function Shop() {
               You have {stock[p.kind]}
             </div>
             <div className="w-full mt-1">
-              <PriceButtons price={POWERUP_PRICES[p.kind]} onPick={(c) => buyPU(p.kind, c)} testId={`button-buy-${p.kind}`} />
+              <PriceButtons price={POWERUP_PRICES[p.kind]} notesExtra={`×${POWERUPS_PER_NOTE}`} onPick={(c) => buyPU(p.kind, c)} testId={`button-buy-${p.kind}`} />
             </div>
           </div>
         ))}
       </div>
 
-      <h2 className="font-display text-2xl text-primary mt-10 mb-2">Legendary Books</h2>
+      <h2 className="font-serif font-bold text-2xl text-primary mt-10 mb-2">Legendary Books</h2>
       <MagicBookShop onBought={() => undefined} />
 
 
@@ -212,4 +297,9 @@ export default function Shop() {
       )}
     </div>
   );
+}
+
+/** Google Play's price in the player's currency (US dollars until Play has answered). */
+function StorePrice({ productId, usd }: { productId: string; usd: number }) {
+  return <>{usePrice(productId, usd)}</>;
 }

@@ -15,8 +15,47 @@
  * Palette: #1D2E28, #14452F, #0F5132, #0A5C36, jade #4E9777, warm woods.
  * Sizes are in `u` like the other props (see GameBackground).
  */
-import { useId } from "react";
+import { useId, memo } from "react";
 import type { Leather } from "./Book";
+
+/**
+ * Glowing firefly dots drawn as HTML over an SVG, not inside it: phones fade
+ * HTML on the graphics chip, while a fading SVG part repaints the whole drawing
+ * every frame (that cost the Forest theme smoothness on slow phones).
+ * x, y, glow and core are in the SVG's viewBox units (vw × vh).
+ */
+type Glow = { x: number; y: number; glow: number; core: number; delay: number };
+function GlowDots({ dots, vw, vh, on = true }: { dots: Glow[]; vw: number; vh: number; on?: boolean }) {
+  return (
+    <>
+      {dots.map((d, i) => {
+        const coreAt = (d.core / d.glow) * 100;
+        return (
+          <span
+            key={i}
+            aria-hidden
+            className={on ? "forest-jar-bug" : undefined}
+            style={{
+              position: "absolute",
+              pointerEvents: "none",
+              left: `${((d.x - d.glow) / vw) * 100}%`,
+              top: `${((d.y - d.glow) / vh) * 100}%`,
+              width: `${((2 * d.glow) / vw) * 100}%`,
+              height: `${((2 * d.glow) / vh) * 100}%`,
+              borderRadius: "50%",
+              background: on
+                ? `radial-gradient(circle closest-side, #fbffd6 ${coreAt}%, rgba(234,255,154,.33) ${coreAt}%, rgba(234,255,154,.33) 99%, transparent 100%)`
+                : `radial-gradient(circle closest-side, #8a9a6a ${coreAt}%, transparent ${coreAt}%)`,
+              animationDelay: `${d.delay}s`,
+              opacity: on ? undefined : 0.25,
+              transition: "opacity 700ms ease",
+            }}
+          />
+        );
+      })}
+    </>
+  );
+}
 
 type U = { u: number };
 
@@ -312,7 +351,8 @@ export function FireflyJar({ u, on = true }: U & { on?: boolean }) {
   const id = useId().replace(/:/g, "");
   const bugs = [[26, 60, 0], [42, 52, 0.9], [34, 76, 1.6], [46, 86, 0.4], [24, 92, 2.2], [38, 98, 1.2]];
   return (
-    <svg width={7 * u} height={13 * u} viewBox="0 0 70 130" style={{ overflow: "visible" }}>
+    <span style={{ position: "relative", display: "inline-block", width: 7 * u, height: 13 * u, lineHeight: 0 }}>
+    <svg width={7 * u} height={13 * u} viewBox="0 0 70 130" style={{ overflow: "visible", display: "block" }}>
       <defs>
         <radialGradient id={`jarGlow-${id}`} cx=".5" cy=".55" r=".55">
           <stop offset="0" stopColor="#f2ffb0" stopOpacity=".55" />
@@ -335,13 +375,6 @@ export function FireflyJar({ u, on = true }: U & { on?: boolean }) {
       {/* moss and a twig inside */}
       <path d="M12 116 C16 108 26 108 32 112 C40 106 52 108 58 116 V118 Q58 124 50 124 H20 Q12 124 12 118 Z" fill="#2f6b45" />
       <path d="M20 112 C26 96 34 90 44 84 M32 98 L28 90" stroke="#6b4426" strokeWidth="2" fill="none" strokeLinecap="round" />
-      {/* fireflies */}
-      {bugs.map(([x, y, d], i) => (
-        <g key={i} className={on ? "forest-jar-bug" : undefined} style={{ animationDelay: `${d}s`, opacity: on ? undefined : 0.25, transition: "opacity 700ms ease" }}>
-          {on && <circle cx={x} cy={y} r="5" fill="#eaff9a" opacity=".35" />}
-          <circle cx={x} cy={y} r="2" fill={on ? "#fbffd6" : "#8a9a6a"} />
-        </g>
-      ))}
       {/* glass shine */}
       <path d="M16 44 V108" stroke="#fff" strokeOpacity=".35" strokeWidth="2.5" strokeLinecap="round" />
       <path d="M52 48 V70" stroke="#fff" strokeOpacity=".2" strokeWidth="1.5" strokeLinecap="round" />
@@ -349,6 +382,9 @@ export function FireflyJar({ u, on = true }: U & { on?: boolean }) {
       <rect x="12" y="22" width="46" height="12" rx="2" fill={`url(#lid-${id})`} />
       <path d="M14 26 H56 M14 30 H56" stroke="#3a2610" strokeWidth=".8" opacity=".6" />
     </svg>
+    {/* fireflies (HTML, see GlowDots) */}
+    <GlowDots vw={70} vh={130} on={on} dots={bugs.map(([x, y, d]) => ({ x, y, glow: on ? 5 : 2, core: 2, delay: d }))} />
+    </span>
   );
 }
 
@@ -423,7 +459,18 @@ const ANTLERS =
  * hills, three rows of pines, a stag on a knoll, ferns, toadstools and
  * fireflies — with carved fern sprigs either side. Same sizes as ShelfCrown.
  */
-export function ForestCrown({ width, height, capWidth }: { width: number; height: number; capWidth: number }) {
+/**
+ * How far the Forest crown's arch rises above the cupboard's top edge (px):
+ * it is taller than the other crowns, to hold its night scene. The cupboard
+ * reserves this room above itself so the arch is never cut off.
+ */
+export function forestCrownLift(crownH: number): number {
+  const bandY = crownH * 0.8;
+  const rise = Math.max(34, crownH * 1.55);
+  return Math.ceil(Math.max(0, rise - bandY) + 3); // +3: the arch's rim line
+}
+
+function ForestCrownDrawing({ width, height, capWidth }: { width: number; height: number; capWidth: number }) {
   const uid = useId().replace(/:/g, "");
   const rnd = seeded(Math.round(width) * 17 + 11);
   const W = width;
@@ -470,6 +517,7 @@ export function ForestCrown({ width, height, capWidth }: { width: number; height
   };
 
   return (
+    <div style={{ position: "relative", width: W, height: H, pointerEvents: "none" }}>
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden style={{ display: "block", overflow: "visible", pointerEvents: "none" }}>
       <defs>
         <linearGradient id={`fsurf-${uid}`} gradientUnits="userSpaceOnUse" x1="0" y1={peakY} x2="0" y2={H}>
@@ -535,12 +583,6 @@ export function ForestCrown({ width, height, capWidth }: { width: number; height
             <circle cx="2.2" cy="-10" r=".8" fill="#f7ecd2" />
           </g>
         ))}
-        {fireflies.map((f, i) => (
-          <g key={i} className="forest-jar-bug" style={{ animationDelay: `${f.d}s` }}>
-            <circle cx={f.x} cy={f.y} r={sz * 1.6} fill="#eaff9a" opacity=".3" />
-            <circle cx={f.x} cy={f.y} r={sz * 0.6} fill="#fbffd6" />
-          </g>
-        ))}
       </g>
 
       {/* carved double frame around the panel */}
@@ -561,6 +603,9 @@ export function ForestCrown({ width, height, capWidth }: { width: number; height
         );
       })}
     </svg>
+    {/* fireflies over the night scene (HTML, see GlowDots) */}
+    <GlowDots vw={W} vh={H} dots={fireflies.map((f) => ({ x: f.x, y: f.y, glow: sz * 1.6, core: sz * 0.6, delay: f.d }))} />
+    </div>
   );
 }
 
@@ -635,7 +680,7 @@ function clump(rnd: () => number, x: number, y: number, n: number, size: number)
  * front and sides, like a houseplant left on a bookcase. Drawn over the
  * whole cabinet (w × h); `top` is where the cabinet's top edge is. Never takes clicks.
  */
-export function ForestVines({ w, h, top }: { w: number; h: number; top: number }) {
+function ForestVinesDrawing({ w, h, top }: { w: number; h: number; top: number }) {
   const rnd = seeded(Math.round(w) * 31 + Math.round(h));
   const size = Math.max(0.75, Math.min(1.25, h / 320));
   const body = h - top;
@@ -763,7 +808,7 @@ export function FallenLeaves({ u, desk }: { u: number; desk: number }) {
 }
 
 /** Dark green column with an ivy vine winding up it. */
-export function ForestPilaster({ width, height }: { width: number; height: number }) {
+function ForestPilasterDrawing({ width, height }: { width: number; height: number }) {
   const marks = Array.from({ length: Math.max(4, Math.floor(height / 26)) }, (_, i) => ({
     y: ((i + 0.5) / Math.max(4, Math.floor(height / 26))) * height,
     x: i % 2 ? width * 0.2 : width * 0.45,
@@ -840,3 +885,9 @@ export function QuotePage({ u, text, author }: U & { text: string; author: strin
     </div>
   );
 }
+
+// These drawings only change with their size: memo keeps them from being
+// redrawn every time the level re-renders (picking up / dropping a book).
+export const ForestCrown = memo(ForestCrownDrawing);
+export const ForestVines = memo(ForestVinesDrawing);
+export const ForestPilaster = memo(ForestPilasterDrawing);

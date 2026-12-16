@@ -21,6 +21,7 @@ import {
   SleepyOwl,
   Teapot,
 } from "@/components/DeskProps";
+import { BunnyPlush, MacaronTower, MusicBox } from "@/components/BlossomDecor";
 
 const PROP_ART: Partial<Record<Feature, ComponentType<{ u: number }>>> = {
   "prop-teapot": Teapot,
@@ -32,6 +33,9 @@ const PROP_ART: Partial<Record<Feature, ComponentType<{ u: number }>>> = {
   "prop-owl": SleepyOwl,
   "prop-hedgehog": Hedgehog,
   "prop-nest": BirdNest,
+  "prop-musicbox": MusicBox,
+  "prop-bunny": BunnyPlush,
+  "prop-macarons": MacaronTower,
 };
 
 const POWERUP_ICON = { hint: Lightbulb, move: Move, remove: Hammer } as const;
@@ -139,8 +143,8 @@ function FeatureArt({ f }: { f: Feature }) {
       </FitBox>
     );
   }
-  if (f === "skin-ocean" || f === "skin-forest") {
-    const skin = SKINS.find((s) => s.id === (f === "skin-ocean" ? "ocean" : "forest"))!;
+  if (f === "skin-ocean" || f === "skin-forest" || f === "skin-pink") {
+    const skin = SKINS.find((s) => s.id === f.slice(5))!;
     return (
       <div className="flex overflow-hidden rounded-sm" style={{ width: 24, height: 20, boxShadow: "0 0 0 1px rgba(255,230,170,.5)" }}>
         {skin.swatches.map((c) => (

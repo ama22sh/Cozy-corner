@@ -9,10 +9,14 @@ import { LostBook } from "@/components/BooksMeter";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { rewardLabel, type Milestone } from "@/lib/unlocks";
+import { isOcean, tint } from "@/lib/skin";
+import { panelCard } from "@/lib/panelLook";
 
 type Props = {
   status: "won" | "lost";
   stars: number;
+  /** A power-up was used: one star was taken off. */
+  starLost?: boolean;
   moves: number;
   elapsed: number;
   reason?: string;
@@ -30,6 +34,7 @@ type Props = {
 export function CompleteOverlay({
   status,
   stars,
+  starLost,
   moves,
   elapsed,
   reason,
@@ -46,20 +51,25 @@ export function CompleteOverlay({
   const [lifeBack, setLifeBack] = useState(false);
   // Leaving a finished level is when a full-screen ad may show (lib/ads.ts paces them).
   const leave = () => maybeShowInterstitial();
+  // Same look as the pause menu (GameDialog in pages/Game.tsx): the wooden
+  // card of the colour theme over a dimmed, lightly blurred board.
+  const ocean = isOcean();
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: ocean ? tint("rgba(3,12,28,.62)") : "rgba(10,6,3,.62)", backdropFilter: "blur(2px)" }}
       data-testid={won ? "overlay-won" : "overlay-lost"}
     >
       <motion.div
-        initial={{ scale: 0.85, y: 20 }}
+        initial={{ scale: 0.92, y: 12 }}
         animate={{ scale: 1, y: 0 }}
         transition={{ type: "spring", stiffness: 280, damping: 24 }}
-        className="bg-card border-2 border-primary rounded-lg shadow-2xl p-8 max-w-md w-full text-center"
+        className={`relative w-[420px] max-w-[90%] max-h-[92vh] overflow-y-auto rounded-2xl border-2 p-6 text-center${ocean ? " ocean-page" : ""}`}
+        style={panelCard()}
       >
-        <h2 className="font-display text-3xl mb-2 text-primary">
+        <h2 className="font-serif text-3xl mb-2 text-primary">
           {won ? "Shelved!" : "Out of Order"}
         </h2>
         <p className="text-muted-foreground font-serif italic mb-6">
@@ -103,7 +113,13 @@ export function CompleteOverlay({
                 </motion.div>
               ))}
             </div>
-            {coinsEarned !== undefined && (
+            {starLost && (
+              <p className="-mt-4 mb-4 text-sm text-muted-foreground" data-testid="star-lost">
+                −1 star for using a power-up
+              </p>
+            )}
+            {/* Coins line only when coins were earned (no "beat your best" nudge). */}
+            {coinsEarned !== undefined && coinsEarned > 0 && (
               <motion.div
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -112,11 +128,7 @@ export function CompleteOverlay({
                 data-testid="coins-earned"
               >
                 <Coins className="w-5 h-5" />
-                {coinsEarned > 0 ? (
-                  <span className="text-lg">+{doubled ? coinsEarned * 2 : coinsEarned} coins{doubled ? " (doubled!)" : ""}</span>
-                ) : (
-                  <span className="text-sm text-muted-foreground italic">Beat your best stars to earn more coins</span>
-                )}
+                <span className="text-lg">+{doubled ? coinsEarned * 2 : coinsEarned} coins{doubled ? " (doubled!)" : ""}</span>
               </motion.div>
             )}
             {coinsEarned !== undefined && coinsEarned > 0 && !doubled && (
@@ -165,33 +177,34 @@ export function CompleteOverlay({
           </>
         )}
 
-        <div className="flex flex-col sm:flex-row gap-2">
+        <div className="flex flex-col gap-3">
+          {won && hasNext && nextHref && (
+            <Link href={nextHref} onClick={leave}>
+              <Button size="lg" className="w-full h-14 text-lg" data-testid="button-overlay-next">
+                Next level
+                <ArrowRight className="w-5 h-5 ml-2" />
+              </Button>
+            </Link>
+          )}
           <Button
-            variant="outline"
+            size="lg"
+            variant={won && hasNext ? "outline" : "default"}
             onClick={() => {
               leave();
               onRestart();
             }}
-            className="flex-1"
+            className="w-full h-14 text-lg"
             data-testid="button-overlay-restart"
           >
-            <RefreshCw className="w-4 h-4 mr-2" />
+            <RefreshCw className="w-5 h-5 mr-2" />
             Try Again
           </Button>
-          <Link href="/levels" className="flex-1" onClick={leave}>
-            <Button variant="outline" className="w-full" data-testid="button-overlay-levels">
-              <List className="w-4 h-4 mr-2" />
+          <Link href="/levels" onClick={leave}>
+            <Button size="lg" variant="outline" className="w-full h-14 text-lg" data-testid="button-overlay-levels">
+              <List className="w-5 h-5 mr-2" />
               Levels
             </Button>
           </Link>
-          {won && hasNext && nextHref && (
-            <Link href={nextHref} className="flex-1" onClick={leave}>
-              <Button className="w-full" data-testid="button-overlay-next">
-                Next
-                <ArrowRight className="w-4 h-4 ml-2" />
-              </Button>
-            </Link>
-          )}
         </div>
       </motion.div>
     </motion.div>

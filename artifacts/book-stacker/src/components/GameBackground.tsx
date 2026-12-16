@@ -18,12 +18,16 @@ import { DecorateOverlay, layerOf, placed, useLayout } from "./DecorateMode";
 import { viewHeight, viewWidth } from "@/lib/viewport";
 import type { Quote } from "@/game/quotes";
 import { QuoteOverlay } from "./QuoteOverlay";
-import { isForest, isOcean } from "@/lib/skin";
+import { isForest, isOcean, isPink } from "@/lib/skin";
 import { BirdNest, ConchShell, DeskGlobe, Hedgehog, Lighthouse, ShipInBottle, SleepingCat, SleepyOwl, Teapot } from "./DeskProps";
 import { DESK_PROPS, roomPropsFor, setPropShown, useDecor, type PropSlot } from "@/lib/decor";
 import { shelfZones } from "@/lib/shelfZone";
 import { FOREST_LEATHER as FL, FallenLeaves, FernPlant, Fireflies, FireflyJar, ForestWall, QuotePage, Terrarium, Toadstools, WoodenMug } from "./ForestDecor";
 import { BLUE_LEATHER as BL, BlueCandle, BlueLantern, BlueMug, BluePottedPlant, LeafVase, OceanWall, PorcelainPlate } from "./OceanDecor";
+import { PINK_LEATHER as PL, TeddyBear, BlossomFallen, BlossomBonsai, BlossomWall, BunnyPlush, FallingPetals, HeartCandle, HeartMirror, MacaronTower, MusicBox, PaperLantern, RoseVase, Teacup } from "./BlossomDecor";
+
+/** Phones: fewer falling petals. */
+const TOUCH = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
 /** Props the (temporary) decorate tool can move, in drawing order. */
 /**
@@ -52,13 +56,17 @@ const PROP_ART: Record<string, (props: { u: number }) => React.ReactElement> = {
   owl: SleepyOwl,
   hedgehog: Hedgehog,
   nest: BirdNest,
+  musicbox: MusicBox,
+  bunny: BunnyPlush,
+  macarons: MacaronTower,
 };
 const PLACES: Record<string, Place> = {
   sign: { left: 2.12, top: 11.73 },
   mythsStack: { left: -0.17, bottom: 11.17 },
-  plant: { left: 0.33, bottom: 15.02 },
+  plant: { left: 1.4, bottom: 15.02 },
   openBook: { left: -0.17, bottom: 3.61 },
-  candle: { left: 15.61, bottom: 13.48, w: 5 },
+  // Beside the pot on the stack (left of it), clear of the books column when it sits on the left.
+  candle: { left: 0, bottom: 15.1, w: 5 },
   lantern: { right: 1.11, bottom: 15.01, w: 7 },
   tallStack: { right: -19.1, bottom: 9.34 },
   frontStack: { right: -0.08, bottom: 3.36 },
@@ -68,6 +76,11 @@ const PLACES: Record<string, Place> = {
   plateBig: { right: 23, top: 3.5 },
   plateSmall: { right: 35.5, top: 6.5 },
   vase: { right: 11, bottom: 9 },
+  // Blossom Pink only (BlossomDecor.tsx)
+  roseVase: { right: 11, bottom: 9 },
+  // Sits against the wainscot right of the cupboard, behind the teacup and lantern.
+  teddy: { right: 2.5, bottom: 10.5, w: 23 },
+  heartFrame: { right: 23, top: 3.5 },
   // Desk props unlocked in Decorations (lib/decor.ts): each theme's three take these spots.
   ...Object.fromEntries(DESK_PROPS.map((d) => [d.id, slotPlace(d.slot)])),
 };
@@ -76,7 +89,7 @@ const FOREST_PLACES: Record<string, Place> = {
   openBook: { left: 1.99, bottom: 2.2 },
 };
 /** Default layers, back to front (the lamp always stays on top: it is a button above the game). */
-const LAYER_ORDER = ["sign", "candle", "plant", "lantern", "mythsStack", "openBook", "tallStack", "frontStack", "mug", ...DESK_PROPS.map((d) => d.id)];
+const LAYER_ORDER = ["teddy", "sign", "plant", "candle", "lantern", "mythsStack", "openBook", "tallStack", "frontStack", "mug", ...DESK_PROPS.map((d) => d.id)];
 /** Darkness and flame glows sit above every prop layer. */
 const TOP_LAYER = 100;
 
@@ -242,7 +255,8 @@ function GameBackgroundImpl({ quote, decorating, onDoneDecorating }: { quote?: Q
   // Ocean Blue: new wall and blue decorations instead of the brown damask.
   // Ocean Blue and Forest Green each swap in their own wall and decorations (OceanDecor, ForestDecor).
   const forest = isForest();
-  const ocean = isOcean() && !forest;
+  const pink = isPink();
+  const ocean = isOcean() && !forest && !pink;
   // Forest Green has no wall lamp (nothing hangs in a forest): the firefly jar on the desk is the light switch instead.
   const lit = lampOn;
   const trayEdge = useTrayEdge(forest);
@@ -285,6 +299,11 @@ function GameBackgroundImpl({ quote, decorating, onDoneDecorating }: { quote?: Q
     <div aria-hidden data-game-bg className="absolute inset-0 z-0 overflow-hidden pointer-events-none select-none">
       {forest ? (
         <ForestWall u={u} desk={desk} />
+      ) : pink ? (
+        <>
+          <BlossomWall u={u} desk={desk} />
+          <FallingPetals u={u} z={0} few={TOUCH} />
+        </>
       ) : ocean ? (
         <OceanWall u={u} desk={desk} />
       ) : (
@@ -331,6 +350,7 @@ function GameBackgroundImpl({ quote, decorating, onDoneDecorating }: { quote?: Q
 
       {/* Forest: a desk strewn with leaves (no lamp light: the forest is lit evenly) */}
       {forest && <FallenLeaves u={p} desk={desk} />}
+      {pink && <BlossomFallen u={p} desk={desk} />}
 
       {/* Lamp light reflected on the desk */}
       <div
@@ -347,15 +367,24 @@ function GameBackgroundImpl({ quote, decorating, onDoneDecorating }: { quote?: Q
       {!forest && (
         <div ref={reg("sign")} className="absolute" style={pos("sign")}>
           {/* Kept small so it never crowds the cabinet. */}
-          <HangingSign u={p * 0.65} quote={quote} />
+          {/* Swings very gently from its hook (index.css .cozy-swing). */}
+          <div className="cozy-swing">
+            <HangingSign u={p * 0.65} quote={quote} />
+          </div>
         </div>
       )}
+      {pink && has("teddy") && <div ref={reg("teddy")} className="absolute" style={{ ...pos("teddy"), filter: SHADOW_FAR }}>
+        <TeddyBear u={p * 1.15} />
+      </div>}
       {has("mythsStack") && <div ref={reg("mythsStack")} className="absolute" style={pos("mythsStack")}>
         <BookStack
           u={p}
           books={forest ? [
             { title: "Woodland I", color: "bg-emerald-900", pattern: "lines", len: 16, thick: 3.3, leather: FL.pine },
             { title: "Woodland II", color: "bg-emerald-900", pattern: "dots", len: 15.5, thick: 3.3, shift: 0.4, leather: FL.moss },
+          ] : pink ? [
+            { title: "Poems I", color: "bg-pink-900", pattern: "dots", len: 16, thick: 3.3, leather: PL.rose },
+            { title: "Poems II", color: "bg-pink-900", pattern: "lines", len: 15.5, thick: 3.3, shift: 0.4, leather: PL.blush },
           ] : ocean ? [
             { title: "Tides I", color: "bg-blue-900", pattern: "lines", len: 16, thick: 3.3, leather: BL.navy },
             { title: "Tides II", color: "bg-blue-900", pattern: "dots", len: 15.5, thick: 3.3, shift: 0.4, leather: BL.sky },
@@ -366,17 +395,20 @@ function GameBackgroundImpl({ quote, decorating, onDoneDecorating }: { quote?: Q
         />
       </div>}
       {has("plant") && <div ref={reg("plant")} className="absolute" style={pos("plant")}>
-        {forest ? <FernPlant u={p} /> : ocean ? <BluePottedPlant u={p} /> : <PottedPlant u={p} />}
+        {/* Leaves sway slowly, as if in a soft draught (index.css .cozy-sway). */}
+        <div className="cozy-sway">
+          {forest ? <FernPlant u={p} /> : pink ? <BlossomBonsai u={p} /> : ocean ? <BluePottedPlant u={p} /> : <PottedPlant u={p} />}
+        </div>
       </div>}
       {has("openBook") && <div ref={reg("openBook")} className="absolute" style={forest ? { ...pos("openBook"), filter: SHADOW_NEAR } : pos("openBook")}>
         {/* Forest: the glass terrarium stands where the open book lies */}
-        {forest ? <Terrarium u={p * 0.75} /> : ocean ? <OpenBook u={p} cover="#0b3560" glow="#cfe5fa" paper="blue" /> : <OpenBook u={p} />}
+        {forest ? <Terrarium u={p * 0.75} /> : pink ? <OpenBook u={p} cover="#a8325f" glow="#ffd6e5" /> : ocean ? <OpenBook u={p} cover="#0b3560" glow="#cfe5fa" paper="blue" /> : <OpenBook u={p} />}
       </div>}
       {has("candle") && <div ref={reg("candle")} className="absolute" style={pos("candle")}>
-        {forest ? <Toadstools u={p} /> : ocean ? <BlueCandle u={p} /> : <Candle u={p} />}
+        {forest ? <Toadstools u={p} /> : pink ? <HeartCandle u={p} /> : ocean ? <BlueCandle u={p} /> : <Candle u={p} />}
       </div>}
       {has("lantern") && <div ref={reg("lantern")} className="absolute" style={pos("lantern")}>
-        {forest ? <FireflyJar u={p} on={lit} /> : ocean ? <BlueLantern u={p} /> : <Lantern u={p} />}
+        {forest ? <FireflyJar u={p} on={lit} /> : pink ? <PaperLantern u={p} /> : ocean ? <BlueLantern u={p} /> : <Lantern u={p} />}
       </div>}
       {has("tallStack") && <div ref={reg("tallStack")} className="absolute" style={pos("tallStack")}>
         <BookStack
@@ -387,6 +419,11 @@ function GameBackgroundImpl({ quote, decorating, onDoneDecorating }: { quote?: Q
             { title: "Trees III", color: "bg-emerald-900", pattern: "diamonds", len: 22, thick: 3.5, shift: -0.6, leather: FL.bark },
             { title: "Trees IV", color: "bg-emerald-900", pattern: "diamonds", len: 21.5, thick: 3.4, shift: 0.3, leather: FL.sage },
             { title: "Tales I", color: "bg-emerald-900", pattern: "lines", len: 20.5, thick: 3.3, shift: -0.4, leather: FL.fern },
+          ] : pink ? [
+            { title: "Atlas", color: "bg-pink-900", pattern: "stars", len: 23, thick: 3.6, leather: PL.wine },
+            { title: "Romance I", color: "bg-pink-900", pattern: "diamonds", len: 22, thick: 3.5, shift: -0.6, leather: PL.pink },
+            { title: "Romance II", color: "bg-pink-900", pattern: "diamonds", len: 21.5, thick: 3.4, shift: 0.3, leather: PL.mauve },
+            { title: "Tales I", color: "bg-pink-900", pattern: "lines", len: 20.5, thick: 3.3, shift: -0.4, leather: PL.plum },
           ] : ocean ? [
             { title: "Atlas", color: "bg-blue-900", pattern: "stars", len: 23, thick: 3.6, leather: BL.classic },
             { title: "Oceans III", color: "bg-blue-900", pattern: "diamonds", len: 22, thick: 3.5, shift: -0.6, leather: BL.steel },
@@ -407,6 +444,9 @@ function GameBackgroundImpl({ quote, decorating, onDoneDecorating }: { quote?: Q
           books={forest ? [
             { title: "Fables", color: "bg-emerald-900", pattern: "none", len: 17, thick: 3, leather: FL.moss },
             { title: "Herbology", color: "bg-emerald-900", pattern: "lines", len: 16, thick: 3, shift: -0.5, leather: FL.pine },
+          ] : pink ? [
+            { title: "Fables", color: "bg-pink-900", pattern: "none", len: 17, thick: 3, leather: PL.blush },
+            { title: "Gardens", color: "bg-pink-900", pattern: "lines", len: 16, thick: 3, shift: -0.5, leather: PL.rose },
           ] : ocean ? [
             { title: "Fables", color: "bg-blue-900", pattern: "none", len: 17, thick: 3, leather: BL.sky },
             { title: "Herbology", color: "bg-blue-900", pattern: "lines", len: 16, thick: 3, shift: -0.5, leather: BL.navy },
@@ -417,7 +457,7 @@ function GameBackgroundImpl({ quote, decorating, onDoneDecorating }: { quote?: Q
         />
       </div>}
       {has("mug") && <div ref={reg("mug")} className="absolute" style={pos("mug")}>
-        {forest ? <WoodenMug u={p} /> : ocean ? <BlueMug u={p} /> : <SteamingMug u={p} />}
+        {forest ? <WoodenMug u={p} /> : pink ? <Teacup u={p} /> : ocean ? <BlueMug u={p} /> : <SteamingMug u={p} />}
       </div>}
       {/* Unlockable desk props (Decorations) */}
       {deskProps.map((d) => {
@@ -428,6 +468,16 @@ function GameBackgroundImpl({ quote, decorating, onDoneDecorating }: { quote?: Q
           </div>
         );
       })}
+      {pink && (
+        <>
+          {has("heartFrame") && <div ref={reg("heartFrame")} className="absolute" style={{ ...pos("heartFrame"), filter: SHADOW_NEAR }}>
+            <HeartMirror u={p} />
+          </div>}
+          {has("roseVase") && <div ref={reg("roseVase")} className="absolute" style={{ ...pos("roseVase"), filter: SHADOW_NEAR }}>
+            <RoseVase u={p * 0.75} />
+          </div>}
+        </>
+      )}
       {ocean && (
         <>
           {has("plateBig") && <div ref={reg("plateBig")} className="absolute" style={{ ...pos("plateBig"), filter: SHADOW_NEAR }}>

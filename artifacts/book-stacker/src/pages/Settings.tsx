@@ -1,21 +1,19 @@
 import { Link } from "wouter";
 import { useState } from "react";
-import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, PanelBottom, ArrowUpDown, Wrench, Cloud, CloudOff, RefreshCw, UserRound, ShieldCheck, Trophy, Pencil, LogOut, BookOpen, Puzzle, Star, Crown, Mountain } from "lucide-react";
+import { ArrowLeft, Volume2, VolumeX, Music, Music2, Trash2, PanelLeft, PanelRight, PanelBottom, ArrowUpDown, Wrench, Cloud, CloudOff, UserRound, ShieldCheck, Trophy, Pencil, LogOut, BookOpen, Puzzle, Star, Crown, Bell, BellOff, Clock } from "lucide-react";
+import { playSeconds, formatPlayTime } from "@/lib/playTime";
 import { resetWelcome } from "@/lib/welcome";
 import { resetTutorial } from "@/lib/tutorial";
 import { clearSavedGame } from "@/lib/savedGame";
 import { AVATARS, saveAvatar, useAvatar } from "@/lib/profile";
 import { readState } from "@/lib/cloud";
-import { adPrivacyAvailable, openAdPrivacyOptions } from "@/lib/ads";
-import { syncNow, useCloudStatus } from "@/lib/cloud";
-import { applySkin, currentSkin, usePageSkin, type Skin } from "@/lib/skin";
+import { adPrivacyAvailable, openAdInspector, openAdPrivacyOptions } from "@/lib/ads";
+import { notifyAvailable, setNotify, useNotifyOn } from "@/lib/notify";
+import { useCloudStatus } from "@/lib/cloud";
+import { applySkin, usePageSkin } from "@/lib/skin";
+import { panelCard, panelClass } from "@/lib/panelLook";
 
-/** Profile band and picture ring colours per theme: band, its thin trim, and the badge. */
-const PROFILE_LOOK: Record<Skin, { band: string; trim: string; badge: string; badgeText: string }> = {
-  classic: { band: "#8a3a2e", trim: "#e9c46a", badge: "#e9c46a", badgeText: "#3b2414" },
-  ocean: { band: "#1d4f86", trim: "#cfe3f7", badge: "#cfe3f7", badgeText: "#0b2f5c" },
-  forest: { band: "#1f5e3b", trim: "#e2c97e", badge: "#e2c97e", badgeText: "#123d27" },
-};
+import { perfMeterOn, setPerfMeter } from "@/components/PerfMeter";
 import { playerTitle, resetClaimedRewards, setDevUnlockAll, SHOW_TEST_TOOLS, useUnlocks } from "@/lib/unlocks";
 
 import { Button } from "@/components/ui/button";
@@ -45,10 +43,10 @@ export default function Settings() {
   // Testing: coins on hand, and a key that refreshes the Magical Book card after adding some.
   const [coins, setCoins] = useState(() => loadEconomy().coins);
   const [coinsKey, setCoinsKey] = useState(0);
-  // Testing tools: shown while SHOW_TEST_TOOLS is on (lib/unlocks.ts); with it
-  // off they stay hidden until the "Settings" title is tapped 5 times.
-  const [titleTaps, setTitleTaps] = useState(0);
-  const showDev = SHOW_TEST_TOOLS || titleTaps >= 5 || devUnlockAll;
+  // Testing tools: only in testing builds (SHOW_TEST_TOOLS, lib/unlocks.ts).
+  // Release builds have no way to open them, so players can't give themselves coins.
+  const showDev = SHOW_TEST_TOOLS;
+  const [meter, setMeter] = useState(perfMeterOn);
 
   /** Save audio settings and hear the change straight away. */
   const setAudio = (s: Parameters<typeof updateSettings>[0]) => {
@@ -98,7 +96,7 @@ export default function Settings() {
             Home
           </Button>
         </Link>
-        <h1 className="font-display text-3xl select-none" onClick={() => setTitleTaps((n) => n + 1)}>
+        <h1 className="font-serif font-bold text-3xl select-none">
           Settings
         </h1>
       </div>
@@ -106,7 +104,7 @@ export default function Settings() {
       <div className="space-y-6">
         <AccountSection />
 
-        <section className="bg-card border border-border rounded-md p-5" data-testid="profile-section">
+        <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()} data-testid="profile-section">
           <h2 className="font-serif text-lg mb-4 text-primary flex items-center gap-2">
             <UserRound className="w-4 h-4" /> Profile
           </h2>
@@ -122,7 +120,16 @@ export default function Settings() {
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <div className="font-serif">Unlock everything</div>
+                  <div className="font-serif text-[1.1rem]">Smoothness meter</div>
+                  <div className="text-xs text-muted-foreground">
+                    Shows frames per second in the corner, and how smooth each cupboard scroll was.
+                  </div>
+                </div>
+                <Switch checked={meter} onCheckedChange={(v) => { setPerfMeter(v); setMeter(v); }} data-testid="switch-perf-meter" />
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="font-serif text-[1.1rem]">Unlock everything</div>
                   <div className="text-xs text-muted-foreground">
                     Opens the Library with all classic books, all three themes, and every bookcase style and desk prop, without
                     finishing levels. Turn it off to go back to normal progress.
@@ -157,6 +164,7 @@ export default function Settings() {
                   level 1 lesson. Progress and coins are kept.
                 </div>
               </div>
+              <AdInspectorRow />
               <Button
                 variant="outline"
                 className="w-full"
@@ -189,7 +197,7 @@ export default function Settings() {
           </section>
         )}
 
-        <section className="bg-card border border-border rounded-md p-5">
+        <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()}>
           <h2 className="font-serif text-lg mb-4 text-primary">Audio</h2>
           <div className="space-y-6">
             {/* Music */}
@@ -197,7 +205,7 @@ export default function Settings() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <Music className={`w-5 h-5 ${state.settings.music ? "" : "opacity-40"}`} />
-                  <span className="font-serif">Background music</span>
+                  <span className="font-serif text-[1.1rem]">Background music</span>
                 </div>
                 <Switch checked={state.settings.music} onCheckedChange={toggleMusic} data-testid="switch-music" />
               </div>
@@ -236,7 +244,7 @@ export default function Settings() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   {state.settings.sound ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5 opacity-40" />}
-                  <span className="font-serif">Sound effects</span>
+                  <span className="font-serif text-[1.1rem]">Sound effects</span>
                 </div>
                 <Switch checked={state.settings.sound} onCheckedChange={toggleSound} data-testid="switch-sound" />
               </div>
@@ -252,7 +260,9 @@ export default function Settings() {
           </div>
         </section>
 
-        <section className="bg-card border border-border rounded-md p-5">
+        <NotifySection />
+
+        <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()}>
           <h2 className="font-serif text-lg mb-4 text-primary">Gameplay</h2>
           <div className="space-y-5">
             <div className="flex items-center justify-between gap-4">
@@ -265,7 +275,7 @@ export default function Settings() {
                   <PanelRight className="w-5 h-5 shrink-0" />
                 )}
                 <div>
-                  <div className="font-serif">Remaining books place</div>
+                  <div className="font-serif text-[1.1rem]">Remaining books place</div>
                   <div className="text-xs text-muted-foreground">Set the position you are comfortable with</div>
                 </div>
               </div>
@@ -303,7 +313,7 @@ export default function Settings() {
               <div className="flex items-center gap-3">
                 <ArrowUpDown className="w-5 h-5 shrink-0" />
                 <div>
-                  <div className="font-serif">Books scrollbar side</div>
+                  <div className="font-serif text-[1.1rem]">Books scrollbar side</div>
                   <div className="text-xs text-muted-foreground">Set the side you are comfortable with</div>
                 </div>
               </div>
@@ -331,7 +341,7 @@ export default function Settings() {
           </div>
         </section>
 
-        <section className="bg-card border border-border rounded-md p-5">
+        <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()}>
           <h2 className="font-serif text-lg mb-4 text-primary">Progress</h2>
           <Button
             variant="destructive"
@@ -386,41 +396,36 @@ function ProfileCard() {
   const account = readState()?.account ?? null;
   const name = account?.displayName ?? account?.email ?? "Guest";
   const rank = playerTitle();
-  const look = PROFILE_LOOK[currentSkin()];
   return (
-    <div className="relative" data-testid="profile" data-look={currentSkin()}>
-      {/* A simple band in the theme's colour behind the picture and name, with a thin trim. */}
+    <div className="relative" data-testid="profile">
+      {/* Picture and name, in the same colour as the "Profile" heading (no band). */}
       <div className="relative flex items-center min-h-[104px]">
-        <div
-          aria-hidden
-          className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-14 rounded-full pointer-events-none"
-          style={{ background: look.band, borderTop: `1px solid ${look.trim}`, borderBottom: `1px solid ${look.trim}` }}
-          data-testid="profile-band"
-        />
         <button
           type="button"
           onClick={() => setPicking((v) => !v)}
-          className="relative z-10 w-24 h-24 shrink-0 rounded-full grid place-items-center text-5xl shadow-md transition hover:scale-105"
-          style={{ background: avatar.bg, border: `2px solid ${look.trim}` }}
+          className="relative z-10 w-24 h-24 shrink-0 grid place-items-center text-6xl transition hover:scale-105"
+          style={{ filter: "drop-shadow(0 3px 4px rgba(0,0,0,.35))" }}
           aria-label={`Profile picture: ${avatar.name}. Tap to change.`}
           aria-expanded={picking}
           data-testid="profile-avatar"
         >
           {avatar.emoji}
-          <span className="absolute bottom-0.5 right-0.5 w-7 h-7 rounded-full grid place-items-center shadow" style={{ background: look.badge, color: look.badgeText }}>
+          <span className="absolute bottom-0.5 right-0.5 w-7 h-7 rounded-full grid place-items-center shadow" style={{ background: "hsl(var(--primary))", color: "hsl(var(--primary-foreground))" }}>
             <Pencil className="w-3.5 h-3.5" />
           </span>
         </button>
-        <div className="relative z-10 min-w-0 pl-4 pr-4">
-          <div className="font-display text-2xl truncate text-white" data-testid="profile-name">
-            {name}
-          </div>
-          <div className="flex items-center gap-2 flex-wrap text-sm text-white/85">
-            <span className="inline-flex items-center gap-1" data-testid="profile-title">
-              <Trophy className="w-3.5 h-3.5" style={{ color: look.trim }} /> {rank.title}
+        <div className="relative z-10 min-w-0 flex-1 pl-4 pr-2">
+          {/* Name on the left, rank on the far side of the same row. */}
+          <div className="flex items-center gap-3 text-primary">
+            {/* Same font as the Account cards' titles. */}
+            <div className="font-serif text-3xl truncate min-w-0" data-testid="profile-name">
+              {name}
+            </div>
+            <span className="ml-auto shrink-0 inline-flex items-center gap-1.5 text-lg" data-testid="profile-title">
+              <Trophy className="w-5 h-5" /> {rank.title}
             </span>
-            {!account && <span className="text-xs text-white/70">· Not signed in</span>}
           </div>
+          {!account && <div className="text-base text-primary opacity-75">Not signed in</div>}
         </div>
       </div>
       {picking && (
@@ -439,7 +444,7 @@ function ProfileCard() {
                   setPicking(false);
                 }}
                 className="aspect-square rounded-full grid place-items-center text-3xl transition hover:scale-105"
-                style={{ background: a.bg, border: a.id === avatar.id ? `2px solid ${look.trim}` : "2px solid transparent" }}
+                style={{ border: a.id === avatar.id ? "2px solid hsl(var(--primary))" : "2px solid transparent", background: a.id === avatar.id ? "hsl(var(--primary) / .12)" : undefined }}
                 data-testid={`avatar-${a.id}`}
               >
                 {a.emoji}
@@ -448,6 +453,61 @@ function ProfileCard() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** One switch for every reminder (Android app; shown in a development browser too). */
+function NotifySection() {
+  const on = useNotifyOn();
+  const [note, setNote] = useState<string | null>(null);
+  if (!notifyAvailable() && !import.meta.env.DEV) return null;
+  const toggle = async (v: boolean) => {
+    setNote(null);
+    audio.click();
+    const r = await setNotify(v);
+    if (r === "denied") {
+      setNote("Notifications are turned off for Cozy Corner on this phone. Turn them on in your phone's Settings › Apps › Cozy Corner › Notifications.");
+    }
+  };
+  return (
+    <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()} data-testid="notify-section">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          {on ? <Bell className="w-5 h-5 shrink-0" /> : <BellOff className="w-5 h-5 shrink-0 opacity-40" />}
+          <div>
+            <h2 className="font-serif text-lg text-primary">Notifications</h2>
+            <div className="text-xs text-muted-foreground">
+              Reminders to keep you connected with us
+            </div>
+          </div>
+        </div>
+        <Switch checked={on} onCheckedChange={(v) => void toggle(v)} data-testid="switch-notify" />
+      </div>
+      {note && <p className="mt-3 text-sm text-muted-foreground" data-testid="notify-note">{note}</p>}
+    </section>
+  );
+}
+
+/** Testing: opens Google's Ad Inspector, or says why ads aren't working on this phone. */
+function AdInspectorRow() {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const open = async () => {
+    setBusy(true);
+    setNote(null);
+    const r = await openAdInspector();
+    setBusy(false);
+    setNote(r === "opened" ? null : r);
+  };
+  return (
+    <div>
+      <Button variant="outline" className="w-full" disabled={busy} onClick={() => void open()} data-testid="button-ad-inspector">
+        {busy ? "Opening Ad Inspector…" : "Open Ad Inspector"}
+      </Button>
+      <div className="text-xs text-muted-foreground mt-1" data-testid="ad-inspector-note">
+        {note ?? "Google's tool showing whether each ad loaded, and why not. Opens only on a test device added in AdMob."}
+      </div>
     </div>
   );
 }
@@ -465,7 +525,7 @@ function AdPrivacySection() {
     else if (r === "unavailable") setNote("The ad privacy choices couldn't open. Please check your connection and try again.");
   };
   return (
-    <section className="bg-card border border-border rounded-md p-5" data-testid="ad-privacy-section">
+    <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()} data-testid="ad-privacy-section">
       <h2 className="font-serif text-lg mb-2 text-primary flex items-center gap-2">
         <ShieldCheck className="w-5 h-5" />
         Ads &amp; privacy
@@ -512,7 +572,7 @@ function AccountSection() {
     } else window.location.assign(import.meta.env.BASE_URL);
   };
   return (
-    <section className="bg-card border border-border rounded-md p-5" data-testid="account-section">
+    <section className={`rounded-2xl border-2 p-5 ${panelClass()}`} style={panelCard()} data-testid="account-section">
       <h2 className="font-serif text-lg mb-4 text-primary flex items-center gap-2">
         {cloud.enabled && cloud.error ? <CloudOff className="w-5 h-5" /> : <Cloud className="w-5 h-5" />}
         Account
@@ -527,8 +587,8 @@ function AccountSection() {
             </>
           ) : (
             <>
-              <p className="font-medium">Playing as a guest</p>
-              <p className="text-muted-foreground">Create an account to keep your progress safe.</p>
+              <p className="font-medium text-lg">Playing as a guest</p>
+              <p className="text-muted-foreground text-base">Create an account to keep your progress safe.</p>
             </>
           )}
         </div>
@@ -547,10 +607,6 @@ function AccountSection() {
                 ? `Backed up ${when}.`
                 : "Backing up your progress…"}
           </p>
-          <Button variant="outline" className="w-full mt-3" onClick={() => void syncNow()} data-testid="button-cloud-sync">
-            <RefreshCw className="w-4 h-4 mr-2" />
-            Back up now
-          </Button>
         </>
       )}
       <Button variant="outline" className="w-full mt-3" onClick={() => setAsking(true)} disabled={busy} data-testid="button-log-out">
@@ -591,13 +647,12 @@ function ProfileStats() {
   const books = finished.reduce((a, [id]) => a + (byId.get(Number(id))?.books.length ?? 0), 0);
   const stars = finished.reduce((a, [, r]) => a + (r.stars ?? 0), 0);
   const perfect = finished.filter(([, r]) => r.stars >= 3).length;
-  const highest = finished.reduce((a, [id]) => Math.max(a, Number(id)), 0);
   const tiles: { icon: React.ReactNode; label: string; value: string; id: string }[] = [
     { id: "puzzles", icon: <Puzzle className="w-4 h-4" />, label: "Puzzles solved", value: `${finished.length} / ${levels.length}` },
     { id: "books", icon: <BookOpen className="w-4 h-4" />, label: "Books shelved", value: books.toLocaleString() },
+    { id: "time", icon: <Clock className="w-4 h-4" />, label: "Time played", value: formatPlayTime(playSeconds()) },
     { id: "stars", icon: <Star className="w-4 h-4" />, label: "Stars earned", value: `${stars} / ${levels.length * 3}` },
     { id: "perfect", icon: <Crown className="w-4 h-4" />, label: "Perfect (3 stars)", value: String(perfect) },
-    { id: "highest", icon: <Mountain className="w-4 h-4" />, label: "Highest level", value: highest ? String(highest) : "—" },
   ];
   return (
     <div className="mt-4" data-testid="profile-stats">
@@ -636,7 +691,7 @@ function VolumeRow({
   const pct = Math.round(value * 100);
   return (
     <div className={`flex items-center gap-3 ${disabled ? "opacity-50" : ""}`}>
-      <span className="text-xs text-muted-foreground w-24 shrink-0">{label}</span>
+      <span className="text-xs text-muted-foreground w-32 shrink-0">{label}</span>
       <Slider
         value={[pct]}
         min={0}

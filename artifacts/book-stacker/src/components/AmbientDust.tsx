@@ -13,7 +13,7 @@ type Particle = {
 /** Phones get fewer motes: each one is its own moving layer. */
 const TOUCH = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
-export const AmbientDust = memo(function AmbientDust({ count = TOUCH ? 10 : 28 }: { count?: number }) {
+export const AmbientDust = memo(function AmbientDust({ count = TOUCH ? 12 : 32 }: { count?: number }) {
   const particles = useMemo<Particle[]>(() => {
     const out: Particle[] = [];
     for (let i = 0; i < count; i++) {
@@ -33,6 +33,7 @@ export const AmbientDust = memo(function AmbientDust({ count = TOUCH ? 10 : 28 }
   return (
     <div
       aria-hidden
+      data-ambient
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
     >
       {particles.map((p, i) => (

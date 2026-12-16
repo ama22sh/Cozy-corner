@@ -7,18 +7,20 @@ import { useLayoutEffect } from "react";
 import { loadProgress } from "./storage";
 import { isUnlocked } from "./unlocks";
 
-export type Skin = "classic" | "ocean" | "forest";
+export type Skin = "classic" | "ocean" | "forest" | "pink";
 
 export const SKINS: { id: Skin; label: string; swatches: string[] }[] = [
   { id: "classic", label: "Classic Wood", swatches: ["#2a1a12", "#7a3f1d", "#a8642a", "#d9a85c", "#f3d27a"] },
   { id: "ocean", label: "Ocean Blue", swatches: ["#08264a", "#0f4c82", "#1f5d96", "#5a8cc4", "#78b3e8"] },
   { id: "forest", label: "Forest Green", swatches: ["#1d2e28", "#14452f", "#0f5132", "#0a5c36", "#4e9777"] },
+  { id: "pink", label: "Blossom Pink", swatches: ["#a8325f", "#c83c7c", "#e8559a", "#f78db7", "#fbbccd"] },
 ];
 
 /** A theme the player can use right now: locked ones (see lib/unlocks.ts) fall back to Classic Wood. */
 export function skinAvailable(skin: Skin): boolean {
   if (skin === "ocean") return isUnlocked("skin-ocean");
   if (skin === "forest") return isUnlocked("skin-forest");
+  if (skin === "pink") return isUnlocked("skin-pink");
   return true;
 }
 
@@ -30,7 +32,7 @@ export function applySkin(skin: Skin | null): void {
 
 export function currentSkin(): Skin {
   const s = document.documentElement.dataset.skin;
-  return s === "ocean" || s === "forest" ? s : "classic";
+  return s === "ocean" || s === "forest" || s === "pink" ? s : "classic";
 }
 
 /**
@@ -41,6 +43,8 @@ export function currentSkin(): Skin {
  */
 export const isOcean = () => currentSkin() !== "classic";
 export const isForest = () => currentSkin() === "forest";
+/** Blossom Pink: the porcelain look recoloured to rose (like Forest Green), with its own room (BlossomDecor.tsx). */
+export const isPink = () => currentSkin() === "pink";
 
 /* ── Ocean Blue → Forest Green ─────────────────────────────────────────────
  * The same hue-rotate + saturate that FOREST_FILTER applies, so tinted
@@ -51,11 +55,14 @@ export const FOREST_FILTER = `hue-rotate(${FOREST_HUE}deg) saturate(${FOREST_SAT
 /** CSS `filter` for decorative layers: forest recolouring, or nothing. */
 export const skinFilter = (): string | undefined => (isForest() ? FOREST_FILTER : undefined);
 
-const FOREST_MATRIX = (() => {
-  const r = (FOREST_HUE * Math.PI) / 180;
+/* Ocean Blue → Blossom Pink: blues turn rose (#0f4c82 → #9f2a5c, sky → #ff92c1). */
+const PINK_HUE = 115;
+const PINK_SAT = 1.15;
+
+function hueMatrix(hue: number, s: number): number[][] {
+  const r = (hue * Math.PI) / 180;
   const c = Math.cos(r);
   const n = Math.sin(r);
-  const s = FOREST_SAT;
   const H = [
     [0.213 + c * 0.787 - n * 0.213, 0.715 - c * 0.715 - n * 0.715, 0.072 - c * 0.072 + n * 0.928],
     [0.213 - c * 0.213 + n * 0.143, 0.715 + c * 0.285 + n * 0.14, 0.072 - c * 0.072 - n * 0.283],
@@ -67,10 +74,12 @@ const FOREST_MATRIX = (() => {
     [0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s],
   ];
   return S.map((row) => [0, 1, 2].map((j) => row.reduce((a, v, k) => a + v * H[k][j], 0)));
-})();
+}
+const FOREST_MATRIX = hueMatrix(FOREST_HUE, FOREST_SAT);
+const PINK_MATRIX = hueMatrix(PINK_HUE, PINK_SAT);
 
-const toForest = (rgb: number[]) =>
-  FOREST_MATRIX.map((m) => Math.max(0, Math.min(255, Math.round(m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2]))));
+const shift = (m: number[][], rgb: number[]) =>
+  m.map((m) => Math.max(0, Math.min(255, Math.round(m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2]))));
 
 /** Only bluish colours move: golds, browns, black and white stay as they are. */
 function isBluish([r, g, b]: number[]): boolean {
@@ -80,9 +89,11 @@ function isBluish([r, g, b]: number[]): boolean {
 const hex2 = (v: number) => v.toString(16).padStart(2, "0");
 const COLOR = /#([0-9a-f]{6}|[0-9a-f]{3})\b|rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(,\s*[\d.]+\s*)?\)/gi;
 
-/** With Forest Green on, recolours every bluish colour in a CSS value; otherwise returns it unchanged. */
+/** With Forest Green or Blossom Pink on, recolours every bluish colour in a CSS value; otherwise returns it unchanged. */
 export function tint(value: string): string {
-  if (!isForest()) return value;
+  const skin = currentSkin();
+  const mat = skin === "forest" ? FOREST_MATRIX : skin === "pink" ? PINK_MATRIX : null;
+  if (!mat) return value;
   return value.replace(COLOR, (m, hex: string | undefined, r: string, g: string, b: string, alpha: string | undefined) => {
     let rgb: number[];
     if (hex) {
@@ -90,7 +101,7 @@ export function tint(value: string): string {
       rgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
     } else rgb = [r, g, b].map(Number);
     if (!isBluish(rgb)) return m;
-    const o = toForest(rgb);
+    const o = shift(mat, rgb);
     if (hex) return `#${o.map(hex2).join("")}`;
     return alpha ? `rgba(${o.join(",")}${alpha.replace(/\s/g, "")})` : `rgb(${o.join(",")})`;
   });
@@ -102,6 +113,7 @@ export function tint(value: string): string {
  * written out in the source, so every forest class used is listed in FOREST_CLASSES.
  */
 export function tw(classes: string): string {
+  if (isPink()) return classes.replace(/(sky|blue)-/g, "pink-").replace("text-[#0f4c82]", "text-[#9f2a5c]");
   if (!isForest()) return classes;
   return classes.replace(/\b(sky|blue)-/g, "emerald-").replace("text-[#0f4c82]", "text-[#09562f]");
 }
@@ -111,8 +123,14 @@ export const FOREST_CLASSES =
   "text-emerald-100/90 bg-emerald-200 bg-emerald-900 text-[#09562f]";
 
 /** `tint` for every string value of a style object. */
+export const PINK_CLASSES =
+  "border-pink-200/35 text-pink-100 border-pink-300/50 text-pink-300 border-pink-900/60 text-pink-300/90 " +
+  "fill-pink-100 ring-pink-200 bg-pink-50/50 border-pink-100/45 text-pink-200/80 text-pink-50/90 " +
+  "text-pink-100/90 bg-pink-200 bg-pink-900 text-[#9f2a5c]";
+
 export function tintStyle<T extends object>(style: T): T {
-  if (!isForest()) return style;
+  const skin = currentSkin();
+  if (skin !== "forest" && skin !== "pink") return style;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(style)) out[k] = typeof v === "string" ? tint(v) : v;
   return out as T;

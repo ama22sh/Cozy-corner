@@ -11,11 +11,12 @@ import {
   rowsOf,
   settle,
 } from "@/game/gameLogic";
-import { Book, type BookInsets } from "./Book";
+import { Book, rowLayerShift, type BookInsets } from "./Book";
 import type { HintStep } from "@/game/solver";
 import { DecorPiece, OceanCrown, OceanPilaster, Pilaster, ShelfCrown } from "./ShelfOrnaments";
-import { isForest, isOcean, PORCELAIN, tint } from "@/lib/skin";
-import { ForestCrown, ForestPilaster, ForestVines } from "./ForestDecor";
+import { isForest, isOcean, isPink, PORCELAIN, tint } from "@/lib/skin";
+import { ForestCrown, ForestPilaster, ForestVines, forestCrownLift } from "./ForestDecor";
+import { BlossomCrown, BlossomPilaster } from "./BlossomDecor";
 import { activeStyle, type Theme } from "@/lib/decor";
 
 /** Half the thickness of the wooden walls between cubbies. */
@@ -108,8 +109,9 @@ function ShelfImpl({
   // Ocean Blue colour theme: lacquered blue cabinet (see skins.css, OceanCrown, OceanPilaster).
   const ocean = isOcean();
   const forest = isForest();
-  const Column = forest ? ForestPilaster : ocean ? OceanPilaster : Pilaster;
-  const Crown = forest ? ForestCrown : ocean ? OceanCrown : ShelfCrown;
+  const pink = isPink();
+  const Column = forest ? ForestPilaster : pink ? BlossomPilaster : ocean ? OceanPilaster : Pilaster;
+  const Crown = forest ? ForestCrown : pink ? BlossomCrown : ocean ? OceanCrown : ShelfCrown;
   // Bookcase style chosen in Decorations for this theme: a colour filter over every
   // part of the bookcase (frame, columns, crown, backs, boards, walls), never the books.
   const woodFilter = activeStyle((document.documentElement.dataset.skin as Theme | undefined) ?? "classic").filter;
@@ -145,16 +147,15 @@ function ShelfImpl({
 
   const scroll = useShelfScroll(scrollable, !!heldBook, cellSize);
   const maxScroll = innerH - viewH;
-  const canUp = scrollable && scroll.top > 1;
-  const canDown = scrollable && scroll.top < maxScroll - 1;
-  const firstRow = Math.min(rows - viewRows, Math.round(scroll.top / cellSize)) + 1;
   const thumbH = (viewH * viewH) / innerH;
   scroll.geom.current = { max: maxScroll, travel: viewH - thumbH };
   const liveTop = scroll.ref.current?.scrollTop ?? 0;
   const thumbY = maxScroll > 0 ? (liveTop / maxScroll) * (viewH - thumbH) : 0;
 
   return (
-    <div className="relative inline-block" style={{ width: outerW, height: crownH + bodyH + baseH }}>
+    // Forest Green: room above for the crown's tall arch, counted in the
+    // cupboard's size so the level's fitting never lets it be cut off.
+    <div className="relative inline-block" style={{ width: outerW, height: crownH + bodyH + baseH, marginTop: forest ? forestCrownLift(crownH) : 0 }}>
       {/* Cabinet carcass */}
       <div
         className="absolute shelf-wood"
@@ -245,7 +246,7 @@ function ShelfImpl({
               style={{ background: tint("rgba(0,0,0,.45)"), boxShadow: tint("inset 0 1px 2px rgba(0,0,0,.6)") }}
             />
             <div
-              className="absolute left-0 right-0 rounded-full"
+              className="absolute left-0 right-0 rounded-full shelf-thumb"
               ref={scroll.thumbRef}
               data-testid={`scroll-thumb-${shelf.id}`}
               style={{
@@ -257,6 +258,15 @@ function ShelfImpl({
               }}
             />
           </div>
+          {/* Row label, edge fades and arrows follow the scroll on their own, so
+              scrolling never redraws the cupboard and its books. */}
+          <ScrollWatch store={scroll.topStore}>
+          {(top) => {
+          const canUp = top > 1;
+          const canDown = top < maxScroll - 1;
+          const firstRow = Math.min(rows - viewRows, Math.round(top / cellSize)) + 1;
+          return (
+          <>
           <div
             className="absolute pointer-events-none select-none font-serif text-center"
             style={{
@@ -318,6 +328,10 @@ function ShelfImpl({
               </div>
             );
           })}
+          </>
+          );
+          }}
+          </ScrollWatch>
         </>
       )}
 
@@ -325,6 +339,7 @@ function ShelfImpl({
         ref={scroll.ref}
         onScroll={scroll.onScroll}
         className={`absolute ${scrollable ? "shelf-scroll" : ""}`}
+        data-shelf-view={shelf.id}
         data-testid={scrollable ? `shelf-viewport-${shelf.id}` : undefined}
         style={{
           left: trim + pad,
@@ -336,8 +351,10 @@ function ShelfImpl({
                 overflowX: "hidden",
                 overflowY: "auto",
                 overscrollBehavior: "contain",
-                // Finger scrolling is done by useShelfScroll (works over books too).
-                touchAction: "none",
+                // Finger scrolling is the browser's own (pan-y): it runs apart from
+                // the game, so it stays smooth on slow phones. With the Move tool on,
+                // a press on a book must carry it, so the game scrolls instead.
+                touchAction: moving ? "none" : "pan-y",
                 // Snap to whole rows, except while auto-scrolling with a book.
                 scrollSnapType: heldBook ? "none" : "y proximity",
               }
@@ -346,7 +363,7 @@ function ShelfImpl({
       >
       {/* Shelf interior — back panel */}
       <div
-        className={`relative ${cabinet ? "shelf-wood" : "shelf-back"}`}
+        className={`relative shelf-layer ${cabinet ? "shelf-wood" : "shelf-back"}`}
         style={{
           width: innerW,
           height: innerH,
@@ -490,6 +507,9 @@ function ShelfImpl({
         <div
           className="absolute left-0 top-0"
           // Fixed size and contained: changes inside never re-lay out the page.
+          data-cell-grid={shelf.id}
+          data-gw={shelf.width}
+          data-gh={shelf.height}
           style={{ width: innerW, height: shelf.height * layerPx, cursor: heldBook ? "pointer" : "default", contain: "strict" }}
           onMouseOver={(e) => {
             const c = (e.target as HTMLElement).closest<HTMLElement>("[data-cell]");
@@ -643,7 +663,8 @@ function useShelfScroll(enabled: boolean, holding: boolean, cellSize: number) {
   // step made scrolling stutter on slow phones.
   const thumbRef = useRef<HTMLDivElement>(null);
   const geom = useRef({ max: 0, travel: 0 });
-  const [top, setTop] = useState(0);
+  // The position in whole rows, kept outside React state (see ScrollWatch).
+  const topStore = useMemo(() => makeTopStore(), []);
 
   const sync = useCallback(() => {
     const el = ref.current;
@@ -653,9 +674,19 @@ function useShelfScroll(enabled: boolean, holding: boolean, cellSize: number) {
     if (thumbRef.current) thumbRef.current.style.transform = `translateY(${max > 0 ? (t / max) * travel : 0}px)`;
     // Whole rows only, plus the exact ends (for the arrows).
     const q = t <= 1 ? 0 : t >= max - 1 ? max : Math.min(max - 2, Math.max(2, Math.round(t / cellSize) * cellSize));
-    setTop(q);
-  }, [cellSize]);
-  const onScroll = sync;
+    topStore.set(q);
+  }, [cellSize, topStore]);
+  // Scroll events can come faster than frames: update the gauge and the row
+  // label once per frame, never during the event itself.
+  const rafRef = useRef(0);
+  const onScroll = useCallback(() => {
+    if (rafRef.current) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      sync();
+    });
+  }, [sync]);
+  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
   // Re-read the position when the cell size changes (window resize).
   useLayoutEffect(() => {
@@ -716,13 +747,24 @@ function useShelfScroll(enabled: boolean, holding: boolean, cellSize: number) {
     if (!enabled || !el) return;
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0 || document.body.dataset.carrying === "1") return;
+      // Touch scrolling is native (pan-y) unless the Move tool turned it off.
+      if (e.pointerType === "touch" && el.style.touchAction !== "none") return;
       const pid = e.pointerId;
       const startY = e.clientY;
       const startX = e.clientX;
       const top0 = el.scrollTop;
       const scale = el.getBoundingClientRect().height / Math.max(1, el.clientHeight);
       let scrolling = false;
+      // Apply at most once per frame: slow phones send more moves than they can draw.
+      let want = top0;
+      let raf = 0;
+      const apply = () => {
+        raf = 0;
+        el.scrollTop = want;
+      };
       const done = () => {
+        if (raf) cancelAnimationFrame(raf);
+        raf = 0;
         window.removeEventListener("pointermove", onMove, true);
         window.removeEventListener("pointerup", onUp, true);
         window.removeEventListener("pointercancel", onUp, true);
@@ -740,12 +782,15 @@ function useShelfScroll(enabled: boolean, holding: boolean, cellSize: number) {
           scrolling = true;
           el.style.scrollSnapType = "none";
         }
-        el.scrollTop = top0 - dy;
+        want = top0 - dy;
+        if (!raf) raf = requestAnimationFrame(apply);
       };
       const onUp = (ev: PointerEvent) => {
         if (ev.pointerId !== pid) return;
+        const pending = raf !== 0;
         done();
         if (!scrolling) return;
+        if (pending) el.scrollTop = want;
         el.style.scrollSnapType = "";
         // Swallow the click this release would make (no accidental placing).
         const swallow = (c: MouseEvent) => {
@@ -800,7 +845,31 @@ function useShelfScroll(enabled: boolean, holding: boolean, cellSize: number) {
     if (ref.current) ref.current.style.scrollSnapType = "";
   }, []);
 
-  return { ref, top, onScroll, by, railDown, railMove, railUp, thumbRef, geom };
+  return { ref, topStore, onScroll, by, railDown, railMove, railUp, thumbRef, geom };
+}
+
+type TopStore = { get: () => number; set: (n: number) => void; subscribe: (f: () => void) => () => void };
+function makeTopStore(): TopStore {
+  let v = 0;
+  const subs = new Set<() => void>();
+  return {
+    get: () => v,
+    set: (n) => {
+      if (n === v) return;
+      v = n;
+      subs.forEach((f) => f());
+    },
+    subscribe: (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+  };
+}
+
+/** Redraws only its own children when the cupboard scrolls past a row. */
+function ScrollWatch({ store, children }: { store: TopStore; children: (top: number) => React.ReactNode }) {
+  const top = useSyncExternalStore(store.subscribe, store.get, store.get);
+  return <>{children(top)}</>;
 }
 
 /** Re-renders only when its own props change (see Game's stable handlers). */
@@ -881,6 +950,8 @@ function HoverLayer({
       />
     );
   }
+  // Drawn once at its default layer; the layer it would sit on only shifts it.
+  const shift = rowLayerShift(heldBook, heldRotated, cellSize, y % LAYERS);
   return (
     // Above everything else in the cupboard, so its own GPU layer moves
     // without repainting the wood or regrouping books. Only the position and
@@ -892,20 +963,20 @@ function HoverLayer({
       style={{
         left: 0,
         top: 0,
-        transform: `translate3d(${x * cellSize}px, ${y * layerPx}px, 0)`,
+        transform: `translate3d(${x * cellSize}px, ${y * layerPx + shift}px, 0)`,
         willChange: "transform, opacity",
         // Clearly see-through: the green / red glow underneath still shows.
         opacity: valid ? 0.78 : 0.45,
       }}
     >
-      <GhostBook book={heldBook} rotated={heldRotated} cellSize={cellSize} rowLayer={y % LAYERS} />
+      <GhostBook book={heldBook} rotated={heldRotated} cellSize={cellSize} />
     </div>
   );
 }
 
 /** The held book as drawn in the drop preview: same colours, pattern and border art. */
-const GhostBook = memo(function GhostBook({ book, rotated, cellSize, rowLayer }: { book: BookData; rotated: boolean; cellSize: number; rowLayer: number }) {
-  return <Book book={book} rotated={rotated} cellSize={cellSize} rowLayer={rowLayer} className="pointer-events-none" />;
+const GhostBook = memo(function GhostBook({ book, rotated, cellSize }: { book: BookData; rotated: boolean; cellSize: number }) {
+  return <Book book={book} rotated={rotated} cellSize={cellSize} className="pointer-events-none" />;
 });
 
 /** The shelf's cells: invisible tap targets (blocked ones patterned). Only
@@ -978,6 +1049,8 @@ const ShelfBook = memo(function ShelfBook({
   onPickUpPlaced: (bookId: string, e: React.PointerEvent) => void;
 }) {
   const layerPx = cellSize / LAYERS;
+  // A tap counts only if it was pressed on this book (not the click that just placed it).
+  const pressed = useRef(false);
   const insets = useMemo<BookInsets | undefined>(
     () => (insL === undefined ? undefined : { l: insL, r: insR!, t: insT!, b: insB! }),
     [insL, insR, insT, insB],
@@ -986,6 +1059,22 @@ const ShelfBook = memo(function ShelfBook({
     <div
       className={`absolute z-10 ${moving ? "cursor-grab hover:brightness-125 transition-[filter]" : ""}`}
       style={{ left: x * cellSize, top: y * layerPx, outline: moving ? "1px dashed hsl(45 90% 65% / .7)" : undefined }}
+      // Without the Move tool a tap just explains that shelved books are fixed.
+      // (Not on press: that would block native scrolling over the books.)
+      onPointerDown={() => {
+        pressed.current = !moving && !holdingRef.current;
+      }}
+      onClick={
+        moving
+          ? undefined
+          : (e) => {
+              const mine = pressed.current;
+              pressed.current = false;
+              if (!mine || holdingRef.current) return;
+              e.stopPropagation();
+              onPickUpPlaced(book.id, e as unknown as React.PointerEvent);
+            }
+      }
     >
       <Book
         book={book}
@@ -994,12 +1083,16 @@ const ShelfBook = memo(function ShelfBook({
         rowLayer={y % LAYERS}
         insets={insets}
         justPlaced={justPlaced}
-        onPointerDown={(e) => {
-          if (!holdingRef.current) {
-            e.stopPropagation();
-            onPickUpPlaced(book.id, e);
-          }
-        }}
+        onPointerDown={
+          moving
+            ? (e) => {
+                if (!holdingRef.current) {
+                  e.stopPropagation();
+                  onPickUpPlaced(book.id, e);
+                }
+              }
+            : undefined
+        }
       />
     </div>
   );

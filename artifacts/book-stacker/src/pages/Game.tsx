@@ -23,6 +23,8 @@ import { Shelf, createHoverStore } from "@/components/Shelf";
 import { BookTray } from "@/components/BookTray";
 import { HUD } from "@/components/HUD";
 import { CompleteOverlay } from "@/components/CompleteOverlay";
+import { WinShine, winShineAllowed } from "@/components/WinShine";
+import { usePlayTime } from "@/lib/playTime";
 import { AmbientDust } from "@/components/AmbientDust";
 import { GameBackground, LAMP_RIGHT } from "@/components/GameBackground";
 import { WALL_LAMP } from "@/components/CozyProps";
@@ -34,7 +36,8 @@ import { MIN_VIEW_H, MIN_VIEW_W, propScale, viewHeight } from "@/lib/viewport";
 import { Button } from "@/components/ui/button";
 import { loseBook, useBookCount } from "@/lib/lives";
 import { rewardLevel } from "@/lib/economy";
-import { adsAvailable, countLevelEnd } from "@/lib/ads";
+import { adsAvailable, countLevelEnd, maybeShowExitAd } from "@/lib/ads";
+import { maybeAskNotify } from "@/lib/notify";
 import { claimMilestones, type Milestone } from "@/lib/unlocks";
 import { saveShelfZone } from "@/lib/shelfZone";
 import { consumePowerUp, grantPowerUps, usePowerUpStock, type PowerUpKind } from "@/lib/powerups";
@@ -47,7 +50,7 @@ import { TutorialFinish, TutorialGuide, type TutorialSpot } from "@/components/T
 import { markTipSeen, tipsFor, type LevelTip } from "@/lib/levelTips";
 import { panelCard } from "@/lib/panelLook";
 import { MagicBookArt } from "@/components/MagicBookArt";
-import { MAGIC_BOOK_PRICE, spendMagicBook, useMagicBookCount } from "@/lib/magicBook";
+import { spendMagicBook, useMagicBookCount } from "@/lib/magicBook";
 
 /** Space between cupboards standing side by side (px). */
 const CUPBOARD_GAP = 22;
@@ -73,6 +76,8 @@ type State = {
   startedAt: number;
   finishedAt?: number;
   lastPlacedId?: string | null;
+  /** A power-up (Hint, Move, Remove block) was used: the level gives one star less. */
+  poweredUp: boolean;
 };
 
 type PlaceResult = "ok" | "invalid";
@@ -93,7 +98,9 @@ type Action =
   | { type: "tick"; now: number; level: Level }
   /** Paused for `by` ms: move the start on so the play clock skips that time. */
   | { type: "shiftStart"; by: number }
-  | { type: "fail"; reason: string };
+  | { type: "fail"; reason: string }
+  /** A power-up was used in this level (costs a star at the end). */
+  | { type: "poweredUp" };
 
 function init(level: Level): State {
   return {
@@ -109,6 +116,7 @@ function init(level: Level): State {
     history: [],
     startedAt: Date.now(),
     lastPlacedId: null,
+    poweredUp: false,
   };
 }
 
@@ -139,7 +147,14 @@ function resumeFrom(level: Level, g: SavedGame): State {
     moves: g.moves,
     history: g.history ?? [],
     startedAt: Date.now() - (g.elapsedMs ?? 0),
+    poweredUp: !!g.poweredUp,
   };
+}
+
+/** Stars for a won level: one less if a power-up was used (never below one; the lesson always gives its stars). */
+function levelStars(level: Level, state: State, elapsed: number, lesson: boolean): number {
+  const stars = computeStars(level, state.moves, elapsed);
+  return state.poweredUp && !lesson ? Math.max(1, stars - 1) : stars;
 }
 
 /** The saved game for this level, if the player left it unfinished. */
@@ -158,6 +173,9 @@ function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "init":
       return action.resume ? resumeFrom(action.level, action.resume) : init(action.level);
+
+    case "poweredUp":
+      return state.poweredUp ? state : { ...state, poweredUp: true };
 
     case "pickUp": {
       if (state.status !== "playing") return state;
@@ -430,10 +448,23 @@ export default function Game({ levelId }: { levelId: string }) {
   // The colour skin (Settings → Colour theme) only applies while a level is open.
   usePageSkin();
   const [state, dispatch] = useReducer(reducer, level ?? levels[0], startState);
+  // Leaving a level unfinished (menu, back, another screen) may show an ad
+  // (lib/ads.ts paces it). Not on the way to the Shop: players come straight back.
+  const statusRef = useRef(state.status);
+  statusRef.current = state.status;
+  useEffect(
+    () => () => {
+      const to = window.location.hash.replace(/^#/, "") || window.location.pathname;
+      if (statusRef.current === "playing" && !to.includes("/shop")) maybeShowExitAd();
+    },
+    [],
+  );
   /** Paused: the pause menu is open over the board. */
   const [paused, setPaused] = useState(false);
   /** When the pause menu opened (the clock stands still from then). */
   const [pausedAt, setPausedAt] = useState<number | null>(null);
+  // Total play time (Settings statistics): only while the level is in play and not paused.
+  usePlayTime(state.status === "playing" && !paused);
   const pause = () => {
     setPaused(true);
     setPausedAt(Date.now());
@@ -444,12 +475,12 @@ export default function Game({ levelId }: { levelId: string }) {
     setPausedAt(null);
   };
   /**
-   * Ad for a power-up: one ran out (`empty`), or the player tapped "Watch ad"
-   * under the power-ups and picks which one. The clock stands still meanwhile.
+   * Ad for a power-up that ran out: the player tapped an empty one, or the
+   * "Watch ad" under it. The clock stands still meanwhile.
    */
-  const [outOf, setOutOf] = useState<{ kind: PowerUpKind; empty: boolean } | null>(null);
-  const offerPowerUp = (kind: PowerUpKind, empty = true) => {
-    setOutOf({ kind, empty });
+  const [outOf, setOutOf] = useState<{ kind: PowerUpKind } | null>(null);
+  const offerPowerUp = (kind: PowerUpKind) => {
+    setOutOf({ kind });
     setPausedAt(Date.now());
   };
   const closeOutOf = () => {
@@ -511,7 +542,20 @@ export default function Game({ levelId }: { levelId: string }) {
    * (that point stays under the finger), and the size it was drawn at when
    * picked up, relative to its shelf size.
    */
-  const grabRef = useRef({ fx: 0.5, fy: 0.5, startScale: 1 });
+  const grabRef = useRef({ fx: 0.5, fy: 0.5, startScale: 1, dx: 0, dy: 0 });
+  /**
+   * The finger / mouse's latest position, always kept: a slow phone can miss
+   * moves while it redraws for the pick-up, and the carried book is put here
+   * before its first frame so it never shows behind and then jumps.
+   */
+  const lastPtrRef = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const on = (e: PointerEvent) => {
+      lastPtrRef.current = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener("pointermove", on, { capture: true, passive: true });
+    return () => window.removeEventListener("pointermove", on, { capture: true });
+  }, []);
   /** Size of the carried book on the shelves (px), kept current every render. */
   const ghostSizeRef = useRef({ w: 0, h: 0 });
   /** Until this time, a click on empty space doesn't drop the held book. */
@@ -774,13 +818,13 @@ export default function Game({ levelId }: { levelId: string }) {
         const steps = found.steps;
         setHints(steps);
         // Only a hint that found something is used up.
-        consumePowerUp("hint");
+        const first = spendPowerUp("hint");
         audio.pick();
         const list = steps.map((h, i) => `${i + 1}. ${h.book.title}`).join("  ·  ");
         say(
           found.kind === "sure"
-            ? `Hint: ${list} — place them on the glowing spots.`
-            : `Hint: ${list} — good spots, though some shelved books may need moving to finish.`,
+            ? `Hint: ${list} — place them on the glowing spots.${first ? ` ${STAR_NOTE}` : ""}`
+            : `Hint: ${list} — good spots, though some shelved books may need moving to finish.${first ? ` ${STAR_NOTE}` : ""}`,
           6500,
         );
       } else {
@@ -846,6 +890,7 @@ export default function Game({ levelId }: { levelId: string }) {
       moves: s.moves,
       history: s.history,
       elapsedMs: Math.max(0, (pausedAt ?? Date.now()) - s.startedAt),
+      poweredUp: s.poweredUp,
       savedAt: Date.now(),
     });
   };
@@ -872,6 +917,8 @@ export default function Game({ levelId }: { levelId: string }) {
     else if (!endCountedRef.current) {
       endCountedRef.current = true;
       countLevelEnd();
+      // After the first finished level: Android asks once whether the game may send reminders.
+      if (state.status === "won") maybeAskNotify();
     }
   }, [state.status, state.startedAt]);
 
@@ -884,14 +931,34 @@ export default function Game({ levelId }: { levelId: string }) {
     }
   }, [state.status, state.startedAt]);
 
-  // Centralised win/lose audio cue — fires on any path into those states.
+  // A won level first plays the gold outline show on the shelf (components/WinShine.tsx), then the card.
+  const [shine, setShine] = useState(false);
+  // Set when the outline show ends (or is tapped away): the win sound waits for it.
+  const shineEndedRef = useRef(false);
+  // Before paint, so the card never flashes up first.
+  useLayoutEffect(() => {
+    setShine(state.status === "won" && winShineAllowed());
+  }, [state.status]);
+
+  // Centralised win/lose audio cue — fires on any path into those states. A won
+  // level with the outline show (which has its own sound) gets the win sound
+  // once the show ends and the card comes up.
+  const winSoundRef = useRef(false);
   useEffect(() => {
+    if (state.status !== "won") {
+      winSoundRef.current = false;
+      shineEndedRef.current = false;
+    }
     if (state.status === "won") {
-      audio.win();
+      const waiting = winShineAllowed() && !shineEndedRef.current;
+      if (!waiting && !winSoundRef.current) {
+        winSoundRef.current = true;
+        audio.win();
+      }
     } else if (state.status === "lost") {
       audio.lose();
     }
-  }, [state.status]);
+  }, [state.status, shine]);
 
   const heldIdRef = useRef<string | null>(null);
   heldIdRef.current = state.heldId;
@@ -920,13 +987,26 @@ export default function Game({ levelId }: { levelId: string }) {
     };
   }, [level]);
 
+  /**
+   * Uses up a power-up in this level. Any power-up costs one star at the end
+   * (never below one; not in the first-time lesson). Returns true the first
+   * time in the level, so the player can be told.
+   */
+  const spendPowerUp = (kind: PowerUpKind): boolean => {
+    if (!consumePowerUp(kind)) return false;
+    const first = !state.poweredUp && !tutRan;
+    dispatch({ type: "poweredUp" });
+    return first;
+  };
+  const STAR_NOTE = "Power-up used: this level now gives at most 2 stars.";
+
   // Save result on win
   useEffect(() => {
     if (state.status === "won" && level && !recordedRef.current) {
       recordedRef.current = true;
-      const stars = computeStars(level, state.moves, elapsed);
+      const stars = levelStars(level, state, elapsed, tutRan);
       const prev = loadProgress().levels[level.id];
-      setCoinsEarned(rewardLevel(prev?.completed ? prev.stars : null, stars));
+      setCoinsEarned(rewardLevel(level.id, levels.length, prev?.completed ? prev.stars : null, stars));
       // A replayed lesson (clock frozen at 0:00) keeps the level's real best time.
       if (!(tutRan && prev?.completed)) recordLevelResult(
         level.id,
@@ -973,8 +1053,11 @@ export default function Game({ levelId }: { levelId: string }) {
   const liftedRef = useRef(false);
   /** True while a moved book is carried over the Remaining books column. */
   const [overTray, setOverTray] = useState(false);
-  const isOverTray = (x: number, y: number) =>
-    document.elementsFromPoint(x, y).some((el) => el instanceof HTMLElement && el.dataset.testid === "tray-column");
+  // A plain box check (a full-page hit test on every move was slow on old phones).
+  const isOverTray = (x: number, y: number) => {
+    const r = document.querySelector<HTMLElement>('[data-testid="tray-column"]')?.getBoundingClientRect();
+    return !!r && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  };
   liftedRef.current = !!state.lifted;
 
   /**
@@ -1041,7 +1124,13 @@ export default function Game({ levelId }: { levelId: string }) {
       fy: clamp01((grab.y - rect.top) / Math.max(1, rect.height)),
       // Tray books are drawn smaller: the carried book grows from that size.
       startScale: Math.max(0.2, Math.min(1.5, rect.width / Math.max(1, w * cellSize))),
+      // The finger has moved a little before a drag starts: the book starts
+      // where it sat and glides to the finger (ghost-grow), instead of
+      // jumping there in one frame.
+      dx: grab.x - x,
+      dy: grab.y - y,
     };
+    lastPtrRef.current = { x, y };
     audio.pick();
     // Start with no target: one is found as soon as the book moves.
     setHoverCell(null);
@@ -1196,16 +1285,24 @@ export default function Game({ levelId }: { levelId: string }) {
     const top = clientY - (grabRef.current.fy * h * cellSize) / LAYERS;
     const px = left + cellSize / 2;
     const py = top + cellSize / LAYERS / 2;
-    const elements = document.elementsFromPoint(px, py);
-    const cell = elements.find(
-      (el) => el instanceof HTMLElement && el.dataset.cell === "1",
-    ) as HTMLElement | undefined;
-    if (!cell) return null;
-    return {
-      shelfId: cell.dataset.shelfId!,
-      x: parseInt(cell.dataset.cx!, 10),
-      y: parseInt(cell.dataset.cy!, 10),
-    };
+    // Work the cell out from each cupboard's grid position: a full-page hit
+    // test (elementsFromPoint) on every move was slow on older phones.
+    const grids = document.querySelectorAll<HTMLElement>("[data-cell-grid]");
+    for (const g of grids) {
+      const r = g.getBoundingClientRect();
+      if (px < r.left || px >= r.right || py < r.top || py >= r.bottom) continue;
+      // Tall cupboards: only the rows scrolled into view count.
+      const view = g.closest<HTMLElement>(".shelf-scroll");
+      if (view) {
+        const v = view.getBoundingClientRect();
+        if (px < v.left || px >= v.right || py < v.top || py >= v.bottom) continue;
+      }
+      const gw = Number(g.dataset.gw), gh = Number(g.dataset.gh);
+      const x = Math.min(gw - 1, Math.floor(((px - r.left) / r.width) * gw));
+      const y = Math.min(gh - 1, Math.floor(((py - r.top) / r.height) * gh));
+      return { shelfId: g.dataset.cellGrid!, x, y };
+    }
+    return null;
   };
 
   /** The lesson's current book: where it goes (its spot in the level's solution). */
@@ -1264,7 +1361,7 @@ export default function Game({ levelId }: { levelId: string }) {
         );
       })();
     if (target && ok) {
-      if (movedForReal(target.shelfId, target.x, target.y)) consumePowerUp("move");
+      if (movedForReal(target.shelfId, target.x, target.y) && spendPowerUp("move")) say(STAR_NOTE);
       dispatch({ type: "place", shelfId: target.shelfId, x: target.x, y: target.y, level: playLevel });
     }
     if (ok) {
@@ -1280,9 +1377,16 @@ export default function Game({ levelId }: { levelId: string }) {
     }
   };
 
-  // Global pointer handlers while dragging
-  useEffect(() => {
+  // Global pointer handlers while dragging. A layout effect: they are on,
+  // and the book is at the finger's latest spot, before the first frame shows.
+  useLayoutEffect(() => {
     if (!dragging) return;
+    {
+      const ghost = ghostRef.current;
+      const p = lastPtrRef.current;
+      if (ghost && p)
+        ghost.style.transform = ghostTransform(p.x, p.y, grabRef.current.fx * ghostSizeRef.current.w, grabRef.current.fy * ghostSizeRef.current.h);
+    }
     const onMove = (e: PointerEvent) => {
       const ghost = ghostRef.current;
       if (ghost) ghost.style.transform = ghostTransform(
@@ -1325,7 +1429,7 @@ export default function Game({ levelId }: { levelId: string }) {
         // Drag release: try to place; if not, drop (deselect).
         if (liftedRef.current && isOverTray(e.clientX, e.clientY)) {
           // Taken off the shelf into the tray: that is a real move.
-          consumePowerUp("move");
+          if (spendPowerUp("move")) say(STAR_NOTE);
           audio.place();
           dispatch({ type: "toTray" });
         } else {
@@ -1377,9 +1481,9 @@ export default function Game({ levelId }: { levelId: string }) {
     !!s.blockedCells?.some((c) => c.x === x && Math.floor(c.y / LAYERS) === row);
   if (removable) {
     dispatch({ type: "removeBlock", shelfId, x, y });
-    consumePowerUp("remove");
+    const first = spendPowerUp("remove");
     audio.place();
-    say("Block removed — there's more room now.");
+    say(first ? `Block removed. ${STAR_NOTE}` : "Block removed — there's more room now.");
   } else {
     audio.invalid();
   }
@@ -1417,7 +1521,7 @@ export default function Game({ levelId }: { levelId: string }) {
   const { x, y, ok } = spotFor(shelfId, cx, cy);
   if (ok) {
     // A book lifted with Move is home again: now that Move is used up.
-    if (movedForReal(shelfId, x, y)) consumePowerUp("move");
+    if (movedForReal(shelfId, x, y) && spendPowerUp("move")) say(STAR_NOTE);
     dispatch({ type: "place", shelfId, x, y, level: playLevel! });
   }
   // Whatever happens, the old preview spot is gone (a stale one flashed the
@@ -1542,7 +1646,7 @@ export default function Game({ levelId }: { levelId: string }) {
   ghostSizeRef.current = ghostSize;
 
   const stars =
-    state.status === "won" ? computeStars(level, state.moves, elapsed) : 0;
+    state.status === "won" ? levelStars(level, state, elapsed, tutRan) : 0;
   const nextLevel = levels.find((l) => l.id === level.id + 1);
 
   return (
@@ -1651,7 +1755,7 @@ export default function Game({ levelId }: { levelId: string }) {
         disabled={state.status !== "playing" || !!tutStep}
         onHint={onHint}
         onTool={onTool}
-        onAd={adsAvailable() ? () => offerPowerUp("hint", false) : undefined}
+        onAd={adsAvailable() ? (kind) => offerPowerUp(kind) : undefined}
       />
 
       {/* Floating drag ghost */}
@@ -1679,6 +1783,8 @@ export default function Game({ levelId }: { levelId: string }) {
                 boxShadow: "0 8px 16px rgba(0,0,0,.6)",
                 transformOrigin: `${grabRef.current.fx * 100}% ${grabRef.current.fy * 100}%`,
                 "--ghost-from": grabRef.current.startScale,
+                "--ghost-dx": `${grabRef.current.dx}px`,
+                "--ghost-dy": `${grabRef.current.dy}px`,
               } as React.CSSProperties
             }
           >
@@ -1722,14 +1828,22 @@ export default function Game({ levelId }: { levelId: string }) {
           onNext={closeTip}
         />
       )}
-      {tutFinish && state.status === "won" && (
+      {shine && state.status === "won" && <WinShine
+          onDone={() => {
+            shineEndedRef.current = true;
+            setShine(false);
+          }}
+        />}
+
+      {tutFinish && state.status === "won" && !shine && (
         <TutorialFinish title={TUTORIAL_FINISH.title} text={TUTORIAL_FINISH.text} onDone={() => setTutFinish(false)} />
       )}
 
-      {state.status !== "playing" && (
+      {state.status !== "playing" && !shine && (
         <CompleteOverlay
           status={state.status}
           stars={stars}
+          starLost={state.status === "won" && state.poweredUp && !tutRan}
           moves={state.moves}
           elapsed={elapsed}
           reason={state.reason}
@@ -1745,25 +1859,10 @@ export default function Game({ levelId }: { levelId: string }) {
       {state.status === "playing" && bookCount <= 0 && <OutOfBooks />}
 
       {outOf && state.status === "playing" && (
-        <GameDialog title={outOf.empty ? `Out of ${POWERUP_PLURAL[outOf.kind]}` : "Free power-up"} testId="out-of-powerup">
+        <GameDialog title={`Out of ${POWERUP_PLURAL[outOf.kind]}`} testId="out-of-powerup">
           <p className="text-center text-muted-foreground font-serif italic">
-            {outOf.empty ? "Watch a short ad for one more, or get more in the Shop." : "Pick one, then watch a short ad to get it."}
+            Watch a short ad for one more, or get more in the Shop.
           </p>
-          {!outOf.empty && (
-            <div className="flex gap-2" data-testid="powerup-pick">
-              {(["hint", "move", "remove"] as const).map((k) => (
-                <Button
-                  key={k}
-                  variant={outOf.kind === k ? "default" : "outline"}
-                  className="flex-1 px-2"
-                  onClick={() => setOutOf({ kind: k, empty: false })}
-                  data-testid={`pick-${k}`}
-                >
-                  {POWERUP_ONE[k]}
-                </Button>
-              ))}
-            </div>
-          )}
           <RewardAdButton
             label={`Watch an ad · +1 ${POWERUP_ONE[outOf.kind]}`}
             onReward={() => {
@@ -1793,13 +1892,19 @@ export default function Game({ levelId }: { levelId: string }) {
             variant="outline"
             className="w-full h-14 text-lg"
             onClick={() => {
+              // Restarting a level you've started costs a book, like losing it
+              // (nothing placed yet: nothing to lose, so it's free).
+              if (state.moves > 0) {
+                loseBook();
+                audio.lose();
+              }
               dispatch({ type: "init", level });
               setPaused(false);
               setPausedAt(null);
             }}
             data-testid="button-pause-restart"
           >
-            <RefreshCw className="w-5 h-5 mr-2" /> Restart level
+            <RefreshCw className="w-5 h-5 mr-2" /> Restart level{state.moves > 0 ? " (lose 1 book)" : ""}
           </Button>
           {/* The Magical Book floats in the card's corner; tap it to skip the level. */}
           <button
@@ -1826,9 +1931,6 @@ export default function Game({ levelId }: { levelId: string }) {
           <Button size="lg" variant="outline" className="w-full h-14 text-lg" onClick={() => setLocation("/")} data-testid="button-pause-menu">
             <Home className="w-5 h-5 mr-2" /> Main menu
           </Button>
-          <p className="text-sm text-muted-foreground font-serif italic text-center">
-            Leaving keeps your progress: continue this level from the main menu.
-          </p>
         </GameDialog>
       )}
 
@@ -1864,12 +1966,7 @@ export default function Game({ levelId }: { levelId: string }) {
             </>
           ) : (
             <>
-              <p className="font-serif text-center">
-                You don’t own a Magical Book yet.
-                <span className="block text-sm text-muted-foreground mt-1">
-                  Buy one in the Shop for {MAGIC_BOOK_PRICE} notes. It lets you skip any level.
-                </span>
-              </p>
+              <p className="font-serif text-center">You don’t own a Magical Book yet.</p>
               <Button size="lg" className="w-full h-14 text-lg" onClick={() => setLocation("/settings")} data-testid="button-magic-buy">
                 Go to Settings
               </Button>
@@ -1894,7 +1991,6 @@ export default function Game({ levelId }: { levelId: string }) {
         <GameDialog title="Unfinished level" testId="unfinished-dialog">
           <p className="font-serif text-center">
             You left <span className="text-primary">Level {conflict.levelId}</span> unfinished.
-            Continue it, or abandon it to play this level?
           </p>
           <Button
             size="lg"

@@ -4,22 +4,24 @@
 @plugin "@tailwindcss/typography";
 
 /*
- * Fonts: Cozy Vibes is the game's everyday font (body text, buttons, labels,
- * most headings). Smoothing, a flowing script, is kept for the main page titles
- * and rare premium headings only (font-display). Both draw small for their size,
- * so size-adjust brings them in line with the old fonts.
+ * Fonts: Patrick Hand is the game's everyday font (body text, buttons, labels,
+ * most headings). Dancing Script, a flowing script, is kept for the main page
+ * titles and rare premium headings only (font-display). Both are under the SIL
+ * Open Font License (free in commercial apps; licence files sit beside them).
+ * size-adjust brings them in line with the sizes the layout was built for.
  */
 @font-face {
-  font-family: "Cozy Vibes";
-  src: url("./assets/fonts/CozyVibes.otf") format("opentype");
+  font-family: "Patrick Hand";
+  src: url("./assets/fonts/PatrickHand.ttf") format("truetype");
   font-display: swap;
-  size-adjust: 124%;
+  size-adjust: 115%;
 }
 @font-face {
-  font-family: "Smoothing";
-  src: url("./assets/fonts/Smoothing.otf") format("opentype");
+  font-family: "Dancing Script";
+  src: url("./assets/fonts/DancingScript.ttf") format("truetype");
+  font-weight: 400 700;
   font-display: swap;
-  size-adjust: 135%;
+  size-adjust: 120%;
 }
 
 @custom-variant dark (&:is(.dark *));
@@ -90,9 +92,9 @@
 
 /* Shared tokens (fonts, radius, border formulas). The game is dark-only. */
 :root {
-  --app-font-sans: 'Cozy Vibes', 'Inter', sans-serif;
-  --app-font-serif: 'Cozy Vibes', 'Lora', Georgia, serif;
-  --app-font-display: 'Smoothing', 'Cozy Vibes', Georgia, serif;
+  --app-font-sans: 'Patrick Hand', 'Inter', sans-serif;
+  --app-font-serif: 'Patrick Hand', 'Lora', Georgia, serif;
+  --app-font-display: 'Dancing Script', 'Patrick Hand', Georgia, serif;
   /* Book titles in gameplay keep the original book font (spines are sized for it in Book.tsx). */
   --app-font-book: 'Lora', Georgia, serif;
   --app-font-mono: Menlo, monospace;
@@ -315,10 +317,18 @@
       0 1px 2px rgba(0,0,0,.35);
   }
 
-  @keyframes book-pop {
-    0%   { transform: scale(0.6); filter: brightness(2); }
-    50%  { transform: scale(1.08); filter: brightness(1.4); }
-    100% { transform: scale(1); filter: brightness(1); }
+  /* A placed book stays still: a faint, grainy puff of dust is pushed out
+     along the shelf from under it (one continuous cloud, however long the
+     book, with little curls at its ends). Transform and opacity only, so it is cheap on
+     slow phones. */
+  /* The puff spreads quickly, then hangs and thins out slowly, the way
+     real dust settles: most of the fade happens in the long tail. */
+  @keyframes book-dust {
+    0%   { opacity: 0;   transform: translateY(1px) scale(.75, .35); animation-timing-function: cubic-bezier(.2,.7,.3,1); }
+    16%  { opacity: 1;   transform: translateY(-1px) scale(1, .9); animation-timing-function: ease-out; }
+    40%  { opacity: .8;  transform: translateY(-2px) scale(1.07, 1.05); animation-timing-function: linear; }
+    70%  { opacity: .38; transform: translateY(-3px) scale(1.11, 1.12); animation-timing-function: ease-in; }
+    100% { opacity: 0;   transform: translateY(-3.5px) scale(1.13, 1.16); }
   }
   /* Main-menu logo (one floating book): a soft float with a gentle tilt over
      a shadow that breathes with it, a swaying ribbon, light sweeping the
@@ -445,15 +455,41 @@
   /* A book picked up from the tray grows from its tray size to its shelf
      size around the point you grabbed, instead of snapping. */
   @keyframes ghost-grow {
-    from { transform: scale(var(--ghost-from, 1)); }
+    /* From where the book sat in the books column, to under the finger. */
+    from { transform: translate(var(--ghost-dx, 0px), var(--ghost-dy, 0px)) scale(var(--ghost-from, 1)); }
     to   { transform: scale(1); }
   }
   .ghost-grow {
     animation: ghost-grow 140ms ease-out both;
   }
 
-  .book-pop {
-    animation: book-pop 380ms cubic-bezier(.34,1.56,.64,1) both;
+  .book-pop::before {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    z-index: 1;
+    transform-origin: 50% 100%;
+    opacity: 0;
+  }
+  /* the dust: a low haze along the foot of the book, curls at the ends,
+     and fine grey-brown grains through it */
+  .book-pop::before {
+    left: -9%;
+    right: -9%;
+    bottom: -1px;
+    height: 16px;
+    background:
+      radial-gradient(circle at 14% 55%, rgba(120,100,80,.45) 0 .6px, transparent 1.1px),
+      radial-gradient(circle at 27% 30%, rgba(150,128,104,.4) 0 .5px, transparent 1px),
+      radial-gradient(circle at 41% 62%, rgba(120,100,80,.4) 0 .6px, transparent 1.1px),
+      radial-gradient(circle at 53% 22%, rgba(236,222,198,.55) 0 .6px, transparent 1.1px),
+      radial-gradient(circle at 66% 58%, rgba(150,128,104,.4) 0 .5px, transparent 1px),
+      radial-gradient(circle at 79% 34%, rgba(120,100,80,.45) 0 .6px, transparent 1.1px),
+      radial-gradient(circle at 90% 60%, rgba(150,128,104,.4) 0 .5px, transparent 1px),
+      radial-gradient(ellipse 9% 60% at 6% 82%, rgba(214,198,176,.32), transparent 72%),
+      radial-gradient(ellipse 9% 60% at 94% 82%, rgba(214,198,176,.32), transparent 72%),
+      radial-gradient(ellipse 48% 100% at 50% 100%, rgba(214,198,176,.42), rgba(214,198,176,.16) 55%, transparent 80%);
+    animation: book-dust 1300ms linear both;
   }
 
   .book-glow {
@@ -914,34 +950,45 @@ html, body {
 
 /* Room menu area names and the game title (pages/RoomMenu.tsx), in painting pixels. */
 .room-label {
-  /* Same as the headings in Settings (e.g. "Appearance"): the cozy font in
-     the menu's amber; a soft shadow keeps it readable. */
+  /* The cozy font in bright gold (the title's gradient) with a thin dark-brown
+     edge (no shadow), so the names stand out from the busy painting. */
   font-family: var(--app-font-serif);
-  font-size: 30px;
-  fill: hsl(var(--primary));
-  /* A thin dark-brown edge, the same colour as the "Cozy Corner" title's. */
-  stroke: rgba(60, 30, 8, .85);
-  stroke-width: 2.4px;
+  font-size: 36px;
+  font-weight: 400;
+  fill: url(#label-gold);
+  stroke: rgba(36, 16, 3, .95);
+  stroke-width: 1.4px;
   stroke-linejoin: round;
   paint-order: stroke fill;
-  filter: url(#label-shadow);
-  transition: fill 220ms ease;
 }
-.room-label.is-active { fill: hsl(40 90% 72%); }
+.room-label.is-active { fill: url(#label-gold-hi); }
+/* Each area name drifts up and down very slightly, out of step with the others. */
+.room-label-float { will-change: transform; animation: room-label-float 6s ease-in-out infinite; }
+@keyframes room-label-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .room-label-float { animation: none; } }
 /* The title floats gently; a copy with a moving white band adds the shine. */
 .room-title-float { will-change: transform; animation: room-title-float 5s ease-in-out infinite; }
 @keyframes room-title-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
-.room-title-shine { font-family: var(--app-font-display); font-size: 60px; pointer-events: none; }
+.room-title-shine { font-family: var(--app-font-display); font-size: 52px; font-weight: 500; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .room-title-float { animation: none; } .room-title-shine { display: none; } }
 .room-title {
   font-family: var(--app-font-display);
-  font-size: 60px;
+  font-size: 52px;
+  font-weight: 500;
   fill: url(#label-gold-t);
   stroke: rgba(60, 30, 8, .85);
-  stroke-width: 6px;
+  stroke-width: 5px;
   stroke-linejoin: round;
   paint-order: stroke fill;
 }
+
+/* Level screen: the plant sways and the hanging sign swings, slowly and slightly
+   (components/GameBackground.tsx). Transform only, so it costs next to nothing. */
+.cozy-sway { transform-origin: 50% 100%; will-change: transform; animation: cozy-sway 7s ease-in-out infinite; }
+@keyframes cozy-sway { 0%, 100% { transform: rotate(-1.2deg); } 50% { transform: rotate(1.2deg); } }
+.cozy-swing { transform-origin: 50% 0; will-change: transform; animation: cozy-swing 9s ease-in-out infinite; }
+@keyframes cozy-swing { 0%, 100% { transform: rotate(-.9deg); } 50% { transform: rotate(.9deg); } }
+@media (prefers-reduced-motion: reduce) { .cozy-sway, .cozy-swing { animation: none; } }
 
 /* Welcome and loading screens (pages/Welcome.tsx, components/LoadingScreen.tsx):
    the game's name in warm gold with a thin dark-brown edge, like the room title. */
@@ -1044,10 +1091,8 @@ html, body {
   [data-testid="tray-column"] * { text-shadow: none !important; }
 }
 
-/* Phones: no placed-book effect (the "pop" made slow phones redraw much of
-   the cupboard twice per placement). */
-@media (pointer: coarse) {
-  .book-pop { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .book-pop::before { animation: none; }
 }
 
 /* Phones: the book list and the cupboard's wood panels, drawn the cheap way
@@ -1075,6 +1120,10 @@ html, body {
    stack in the list is its own small picture that just slides into place. */
 @media (pointer: coarse) {
   .shelf-scroll, .tray-scroll { will-change: scroll-position; }
+  /* A tall cupboard's contents and its scroll gauge are each painted once as
+     their own picture, so a scroll just slides them: measured on a Galaxy A9,
+     the phone was repainting the cupboard on every scroll step (100+ ms). */
+  .shelf-scroll > .shelf-layer, .shelf-thumb { will-change: transform; }
   [data-tray-item] { will-change: transform; }
 }
 
@@ -1118,3 +1167,80 @@ html, body {
 .tut-tap { color: #fff6dc; filter: drop-shadow(0 2px 4px rgba(0,0,0,.8)); will-change: transform; animation: tut-tap 1.3s ease-in-out infinite; }
 @keyframes tut-tap { 0%, 100% { transform: translate(-30%, -10%) scale(1); } 45% { transform: translate(-30%, -10%) scale(.82); } }
 @media (prefers-reduced-motion: reduce) { .tut-tap { animation: none; transform: translate(-30%, -10%); } }
+
+/* Loading spinner that appears only when something takes longer than expected
+   (components/SlowSpinner.tsx). Opacity and transform only: they keep
+   animating while the page is busy. */
+.slow-spinner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 9999px;
+  border: 3px solid rgba(255, 225, 170, 0.18);
+  border-top-color: hsl(var(--primary));
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity, transform;
+  animation: slow-spinner-in 300ms ease forwards, slow-spinner-turn 0.9s linear infinite;
+}
+@keyframes slow-spinner-in {
+  to { opacity: 1; }
+}
+@keyframes slow-spinner-turn {
+  to { transform: rotate(360deg); }
+}
+
+/* Descriptions everywhere (small grey text under titles, dialog text, hints):
+   45% bigger than Tailwind's text-xs / text-sm, so they read easily on phones. */
+.text-xs.text-muted-foreground { font-size: 1.09rem; line-height: 1.5rem; }
+.text-sm.text-muted-foreground { font-size: 1.27rem; line-height: 1.8rem; }
+
+/* Headings everywhere (h1–h3): 10% bigger than their Tailwind size, keeping each
+   one's own size steps (including the larger sizes on wider screens). */
+:is(h1, h2, h3).text-sm { font-size: 0.9625rem; line-height: 1.375rem; }
+:is(h1, h2, h3).text-lg { font-size: 1.2375rem; line-height: 1.925rem; }
+:is(h1, h2, h3).text-xl { font-size: 1.375rem; line-height: 1.925rem; }
+:is(h1, h2, h3).text-2xl { font-size: 1.65rem; line-height: 2.2rem; }
+:is(h1, h2, h3).text-3xl { font-size: 2.0625rem; line-height: 2.475rem; }
+:is(h1, h2, h3).text-4xl { font-size: 2.475rem; line-height: 2.75rem; }
+:is(h1, h2, h3).text-5xl { font-size: 3.3rem; line-height: 1; }
+@media (min-width: 640px) {
+  :is(h1, h2, h3).sm\:text-3xl { font-size: 2.0625rem; line-height: 2.475rem; }
+  :is(h1, h2, h3).sm\:text-4xl { font-size: 2.475rem; line-height: 2.75rem; }
+  :is(h1, h2, h3).sm\:text-5xl { font-size: 3.3rem; line-height: 1; }
+  :is(h1, h2, h3).sm\:text-6xl { font-size: 4.125rem; line-height: 1; }
+  :is(h1, h2, h3).sm\:text-7xl { font-size: 4.95rem; line-height: 1; }
+}
+
+/* Level won: gold outlines trace around each shelved book, glow, and a band of
+   light sweeps across them (components/WinShine.tsx). Stroke, opacity and
+   transform only, for under two seconds. */
+.win-trace {
+  fill: none;
+  stroke: url(#win-gold);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+  animation: win-trace 650ms cubic-bezier(.3, .6, .3, 1) forwards;
+}
+@keyframes win-trace { to { stroke-dashoffset: 0; } }
+.win-glow {
+  fill: none;
+  stroke: #f7cf6a;
+  stroke-width: 7px;
+  opacity: 0;
+  animation: win-glow 1100ms ease-out forwards;
+}
+@keyframes win-glow { 0%, 45% { opacity: 0; } 70% { opacity: .65; } 100% { opacity: .4; } }
+.win-sweep {
+  background: linear-gradient(100deg, transparent 0%, rgba(255, 236, 180, .0) 20%, rgba(255, 236, 180, .45) 50%, rgba(255, 236, 180, 0) 80%, transparent 100%);
+  transform: translateX(-100%);
+  will-change: transform;
+  animation: win-sweep 750ms ease-in-out 800ms forwards;
+}
+@keyframes win-sweep { to { transform: translateX(var(--sweep-to, 400px)); } }
+
+/* Main menu: the Library before its level. Its name is dimmed to a dull,
+   greyed gold and a small padlock sits above it (pages/RoomMenu.tsx). */
+.room-label.is-locked, .room-label.is-locked.is-active { fill: #b3a07c; opacity: .78; }
+.room-lock { fill: none; stroke: hsl(40 60% 85%); stroke-width: 2.2px; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 2px 3px rgba(0,0,0,.5)); }
+.room-lock-edge { stroke: rgba(36, 16, 3, .9); stroke-width: 4.2px; }

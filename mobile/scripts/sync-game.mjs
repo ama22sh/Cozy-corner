@@ -9,7 +9,9 @@
 // needs internet the first time (the server fetches them from Project
 // Gutenberg and caches them).
 //
-// Run: npm run sync-game
+// Run: npm run sync-game              (testing: all levels open, test tools on)
+//      npm run sync-game -- --release  (Play Store: testing tools off; needs
+//      VITE_API_URL set to the live server, the app can't use localhost)
 import { Buffer } from "node:buffer";
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -22,11 +24,16 @@ const apiServer = resolve(here, "../../artifacts/api-server/dev-local.mjs");
 const out = join(game, "dist/app");
 const dest = resolve(here, "../game-web");
 const API = (process.env.API_URL ?? "http://localhost:8080").replace(/\/$/, "");
+const RELEASE = process.argv.includes("--release");
+if (RELEASE && !process.env.VITE_API_URL?.startsWith("https://")) {
+  throw new Error("--release needs VITE_API_URL set to the live server (https://…)");
+}
+console.log(RELEASE ? "Release build: testing tools off." : "Testing build: all levels open, test tools on.");
 
 execFileSync(
   process.execPath,
   [join(game, "node_modules/vite/bin/vite.js"), "build", "--config", join(game, "vite.config.ts"), "--mode", "app"],
-  { cwd: game, stdio: "inherit" },
+  { cwd: game, stdio: "inherit", env: { ...process.env, VITE_RELEASE: RELEASE ? "1" : "" } },
 );
 if (!existsSync(join(out, "index.html"))) throw new Error("game build missing index.html");
 rmSync(dest, { recursive: true, force: true });

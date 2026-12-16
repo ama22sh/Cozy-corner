@@ -63,6 +63,7 @@ export function PriceButtons({
   selected,
   look = "plain",
   testId,
+  notesExtra,
 }: {
   price: Price;
   onPick: (c: Currency) => void;
@@ -70,6 +71,8 @@ export function PriceButtons({
   selected?: Currency | null;
   look?: "plain" | "gold";
   testId?: string;
+  /** Shown after the note price, e.g. "×2" when a note buys two. */
+  notesExtra?: string;
 }) {
   const base =
     look === "gold"
@@ -99,6 +102,7 @@ export function PriceButtons({
           >
             {c === "coins" ? <Coins className="w-3.5 h-3.5" /> : <NoteIcon size={11} />}
             {price[c].toLocaleString()}
+            {c === "notes" && notesExtra && <span className="opacity-80 font-normal">· {notesExtra}</span>}
           </button>
         );
       })}

@@ -1,7 +1,10 @@
+import { SlowSpinner } from "@/components/SlowSpinner";
 import { Link, useLocation } from "wouter";
-import { resetTutorial, TUTORIAL_LEVEL } from "@/lib/tutorial";
+import { menuTour, resetTutorial, TUTORIAL_LEVEL } from "@/lib/tutorial";
+import { FEATURE_LEVEL } from "@/lib/unlocks";
+import { MENU_MAP } from "@/pages/RoomMenu";
 import { clearSavedGame, loadSavedGame } from "@/lib/savedGame";
-import { ArrowLeft, GraduationCap, Gift, MousePointer2, Star } from "lucide-react";
+import { ArrowLeft, GraduationCap, Gift, Home, MousePointer2 } from "lucide-react";
 import { RewardPreview } from "@/components/RewardPreview";
 import type { Reward } from "@/lib/unlocks";
 
@@ -46,7 +49,7 @@ const SCREEN_PARTS = [
   {
     src: "part-clock.jpg",
     title: "Clock and moves",
-    text: "Finish quickly for up to 3 stars, Every book you shelve is a move. Higher levels have a move limit or a time limit.",
+    text: "Finish quickly for up to 3 stars; using a power-up takes 1 star off. Every book you shelve is a move. Higher levels have a move limit or a time limit.",
   },
   {
     src: "part-playbooks.jpg",
@@ -55,13 +58,58 @@ const SCREEN_PARTS = [
   },
 ];
 
+/**
+ * The main menu, area by area: the same words as the menu tour (lib/tutorial.ts),
+ * ending with Play. Areas of the room are numbered on a map of the painting;
+ * the counters top right are listed first.
+ */
+const MENU_PARTS = [
+  ...menuTour(FEATURE_LEVEL.library).flatMap((s) => (s.kind === "info" && s.target ? [{ id: s.target.slice(5), title: s.title, text: s.text }] : [])),
+  { id: "continue", title: "Play", text: "The tablet on the table starts your next level. At first it says Play; once you have started it says Continue." },
+];
+const ON_MAP = new Set<string>(MENU_MAP.areas.map((a) => a.id));
+
+function MenuMap() {
+  const numbered = MENU_PARTS.map((p, i) => ({ ...p, n: i + 1 })).filter((p) => ON_MAP.has(p.id));
+  return (
+    <div className="relative" data-testid="how-menu-map">
+      <img
+        src={`${import.meta.env.BASE_URL}${MENU_MAP.src}`}
+        alt="The main menu room"
+        loading="lazy"
+        width={MENU_MAP.w}
+        height={MENU_MAP.h}
+        className="w-full h-auto rounded-md border border-border shadow-md"
+      />
+      <svg viewBox={`0 0 ${MENU_MAP.w} ${MENU_MAP.h}`} className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden>
+        {numbered.map((p) => {
+          const a = MENU_MAP.areas.find((x) => x.id === p.id)!;
+          return (
+            <g key={p.id} transform={`translate(${a.at[0]} ${a.at[1]})`}>
+              <rect x={-92} y={-26} width={184} height={52} rx={26} fill="rgba(26,12,3,.72)" stroke="#f2c66b" strokeWidth={2.5} />
+              <circle cx={-64} cy={0} r={19} fill="#f2c66b" />
+              <text x={-64} y={1} textAnchor="middle" dominantBaseline="middle" fontSize={24} fontWeight={700} fill="#2a1606">
+                {p.n}
+              </text>
+              <text x={14} y={1} textAnchor="middle" dominantBaseline="middle" fontSize={a.name.length > 9 ? 21 : 26} fill="#fff1c9" className="font-serif">
+                {a.name}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
 export default function HowToPlay() {
   const [, setLocation] = useLocation();
   const replay = () => {
     resetTutorial();
     // The lesson starts from an empty cupboard.
     if (loadSavedGame()?.levelId === TUTORIAL_LEVEL) clearSavedGame(TUTORIAL_LEVEL);
-    setLocation(`/play/${TUTORIAL_LEVEL}`);
+    // It begins with the tour of the main menu, which ends at Play (level 1).
+    setLocation("/");
   };
   return (
     <div className="min-h-screen px-4 py-8 max-w-2xl mx-auto">
@@ -72,14 +120,34 @@ export default function HowToPlay() {
             Home
           </Button>
         </Link>
-        <h1 className="font-display text-3xl text-primary">How to Play</h1>
+        <h1 className="font-serif font-bold text-3xl text-primary">How to Play</h1>
       </div>
 
       <div className="prose prose-stone prose-invert max-w-none font-serif space-y-6">
         <Button size="lg" className="w-full h-12 text-base not-prose" onClick={replay} data-testid="button-replay-tutorial">
           <GraduationCap className="w-5 h-5 mr-2" />
-          Replay the tutorial (level 1, step by step)
+          Replay the tutorial (main menu, then level 1)
         </Button>
+
+        <section className="bg-card border border-border rounded-md p-5 not-prose" data-testid="how-menu">
+          <h2 className="font-serif text-xl flex items-center gap-2 mt-0 mb-1 text-primary">
+            <Home className="w-5 h-5" />
+            The main menu, area by area
+          </h2>
+          <p className="text-sm text-muted-foreground mb-4">Your room is the menu: tap an object to open that part of the game.</p>
+          <MenuMap />
+          <ol className="space-y-3 mt-4">
+            {MENU_PARTS.map((p, i) => (
+              <li key={p.id} className="flex gap-3" data-testid={`how-menu-${p.id}`}>
+                <span className="shrink-0 w-7 h-7 rounded-full bg-primary text-primary-foreground font-bold text-sm flex items-center justify-center">{i + 1}</span>
+                <span className="text-[15px] leading-relaxed text-foreground/90">
+                  <strong className="text-primary">{p.title}</strong>
+                  {ON_MAP.has(p.id) ? "" : " (top right)"} — {p.text}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
 
         <section className="bg-card border border-border rounded-md p-5 not-prose" data-testid="how-screen">
           <h2 className="font-serif text-xl flex items-center gap-2 mt-0 mb-1 text-primary">
@@ -93,14 +161,17 @@ export default function HowToPlay() {
                 <h3 className="font-serif text-lg text-primary mb-2">
                   {i + 1}. {g.title}
                 </h3>
-                <img
-                  src={`${import.meta.env.BASE_URL}tutorial/${g.src}`}
-                  alt={g.title}
-                  loading="lazy"
-                  width={800}
-                  height={500}
-                  className="w-full h-auto rounded-md border border-border shadow-md"
-                />
+                <div className="relative">
+                  <SlowSpinner />
+                  <img
+                    src={`${import.meta.env.BASE_URL}tutorial/${g.src}`}
+                    alt={g.title}
+                    loading="lazy"
+                    width={800}
+                    height={500}
+                    className="relative w-full h-auto rounded-md border border-border shadow-md"
+                  />
+                </div>
                 <p className="mt-2 text-[15px] leading-relaxed text-foreground/90">{g.text}</p>
               </li>
             ))}

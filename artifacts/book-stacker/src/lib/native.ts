@@ -7,7 +7,8 @@
  * event. In a plain browser none of this exists and Google sign-in is hidden.
  */
 type NativeCaps = { google?: boolean };
-type NativeAnswer = { id: string; idToken?: string; cancelled?: boolean; error?: string };
+/** `ack`: the app got the request (sent first, before the real answer). */
+type NativeAnswer = { id: string; idToken?: string; cancelled?: boolean; error?: string; ack?: boolean };
 
 const w = window as unknown as {
   __cozyNative?: NativeCaps;
@@ -26,8 +27,13 @@ export function nativeGoogleSignIn(): Promise<string> {
     if (!nativeGoogleAvailable()) return reject(new Error("Google sign-in isn't available here."));
     const id = Math.random().toString(36).slice(2);
     const timer = setTimeout(() => finish({ id, error: "Google sign-in took too long. Please try again." }), 120_000);
+    // The app answers "ack" at once (mobile/App.tsx); without it the request
+    // never reached the app. The game is packed inside the app, so both match.
+    const ackTimer = setTimeout(() => finish({ id, error: "The app didn't receive the Google sign-in request. Please try again." }), 8_000);
     function finish(a: NativeAnswer) {
       if (a.id !== id) return;
+      clearTimeout(ackTimer);
+      if (a.ack) return;
       clearTimeout(timer);
       window.removeEventListener("cozy-native", onAnswer);
       if (a.idToken) resolve(a.idToken);

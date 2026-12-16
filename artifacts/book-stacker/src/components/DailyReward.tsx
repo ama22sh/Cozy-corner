@@ -253,7 +253,7 @@ export function DailyRewardModal({ open, onClose, onClaimed }: Props) {
                   </motion.div>
                   <div className="text-xs uppercase tracking-[0.25em] text-amber-200/80">Day {won.day} reward</div>
                   {/* Gold text is clipped to its box: padding keeps the script's y and g tails in. */}
-                  <div className="font-display text-3xl magic-gold-text leading-[1.4] px-2 pb-2">
+                  <div className="font-serif font-bold text-3xl magic-gold-text leading-[1.4] px-2 pb-2">
                     {won.reward.tier === "legendary" ? "The Magical Book!" : won.reward.tier === "big" ? "Big chest!" : "You got"}
                   </div>
                   <div className="mt-2 text-lg text-amber-50">{rewardParts(won.reward).join(" · ")}</div>

@@ -1,7 +1,10 @@
 const KEY = "book-stacker-progress-v1";
 
-/** Testing switch: open every level regardless of progress. */
-export const UNLOCK_ALL_LEVELS = true;
+/**
+ * Testing switch: open every level regardless of progress. On everywhere
+ * except Play Store builds (mobile: npm run sync-game -- --release).
+ */
+export const UNLOCK_ALL_LEVELS = import.meta.env.VITE_RELEASE !== "1";
 
 export type LevelResult = {
   stars: number;
@@ -15,7 +18,7 @@ export type ProgressState = {
   highestUnlocked: number;
   settings: {
     /** Colour skin for menus and levels (see lib/skin.ts, skins.css). */
-    skin: "classic" | "ocean" | "forest";
+    skin: "classic" | "ocean" | "forest" | "pink";
     /** Sound effects on/off. */
     sound: boolean;
     /** Background music on/off, which track, and the two volume sliders (0–1). */
